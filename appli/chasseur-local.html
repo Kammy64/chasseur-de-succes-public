@@ -682,16 +682,16 @@ function biblioBox() {
       h("span", { text: quoi(e) + ". Pas besoin de le refaire : il s'importe tout de suite." }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(e, ev.currentTarget) }, "📥 Utiliser ce guide"))));
     if (ia) return box.replaceChildren(h("div", { class: "banner info" },
-      h("strong", { text: "🤖 Un guide préparé par IA existe pour ce jeu" }),
-      h("span", { text: quoi(ia) + ". Fait par une IA à partir des guides de la communauté, sans relecture humaine : il peut contenir des erreurs." }),
+      h("strong", { text: "🤖 Un guide préparé par Kammy existe pour ce jeu" }),
+      h("span", { text: quoi(ia) + ". Fait avec une IA à partir des guides de la communauté, sans relecture complète : il peut contenir des erreurs." }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser ce guide"))));
     if (!rec?.appid) return;
     const le = demandesIA()[rec.key];
     box.replaceChildren(h("div", { class: "banner" },
-      h("strong", { text: "🤖 Guide préparé par IA" }),
-      h("span", { text: le ? `Demandé le ${new Date(le).toLocaleDateString("fr-FR")}. Il apparaîtra ici quand il sera prêt (souvent dans la journée, pas pendant les lives de l'auteur). En attendant, génère le guide sans IA.`
-        : "Pas encore de guide tout fait pour ce jeu. Tu peux en demander un : une IA le prépare à partir des guides de la communauté, puis il apparaît ici. Ça n'envoie que le nom du jeu." }),
-      le ? null : h("div", { class: "row" }, h("button", { type: "button", onclick: (ev) => demanderIA(rec, ev.currentTarget) }, "🤖 Demander un guide préparé par IA"))));
+      h("strong", { text: "🤖 Guide préparé par Kammy" }),
+      h("span", { text: le ? `Demandé le ${new Date(le).toLocaleDateString("fr-FR")}. Kammy le prépare dès que possible : ça peut prendre un peu de temps. Il apparaîtra ici quand il sera prêt ; en attendant, génère le guide sans IA.`
+        : "Pas encore de guide tout fait pour ce jeu. Tu peux en demander un à Kammy : il est préparé avec une IA à partir des guides de la communauté, quand Kammy a le temps, puis il apparaît ici. Ça n'envoie que le nom du jeu." }),
+      le ? null : h("div", { class: "row" }, h("button", { type: "button", onclick: (ev) => demanderIA(rec, ev.currentTarget) }, "🤖 Demander un guide préparé par Kammy"))));
   })().catch((err) => console.warn("bibliothèque", err));
   return box;
 }
@@ -705,9 +705,9 @@ async function demanderIA(rec, btn) {
     const d = demandesIA(); d[rec.key] = Date.now();
     try { localStorage.setItem("chasseur:demandes-ia", JSON.stringify(d)); } catch {}
     btn.textContent = "✓ Demande envoyée";
-    notify(`Demande envoyée pour ${rec.name} : le guide apparaîtra ici quand il sera prêt.`);
+    notify(`Demande envoyée à Kammy pour ${rec.name} : le guide apparaîtra ici quand il sera prêt (ça peut prendre un peu de temps).`);
   } catch (e) {
-    btn.disabled = false; btn.textContent = "🤖 Demander un guide préparé par IA";
+    btn.disabled = false; btn.textContent = "🤖 Demander un guide préparé par Kammy";
     showError("Demande impossible : " + (e.message || e));
   }
 }
