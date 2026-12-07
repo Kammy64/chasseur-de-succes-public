@@ -1,0 +1,458 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chasseur · En jeu</title>
+<link rel="icon" href="/chasseur.ico">
+<style>
+/* Mini window shown while a game runs (opened by serveur.ps1): current step, next missables, live unlocks. Same palette as the main app (dark). */
+:root {
+  --bg: #10151c; --panel: #18202a; --ink: #e7ecf2; --muted: #94a2b3; --line: #2a3542;
+  --gold: #e3a940; --gold-soft: #3a2c12; --danger: #ff6b76; --danger-soft: #3d1a1e;
+  --warn: #ffb547; --warn-soft: #3a2a10; --ok: #5fd39a; --ok-soft: #133324; --cond: #a99fff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 "Segoe UI", system-ui, sans-serif }
+[hidden] { display: none !important }
+.wrap { padding: 10px 12px 14px; display: grid; gap: 10px }
+h1 { font-size: 1rem; margin: 0; font-weight: 700 }
+h2 { font: 600 .68rem/1 Consolas, monospace; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 6px }
+.top { display: grid; gap: 6px }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden }
+.bar > div { height: 100%; background: var(--gold) }
+.log { font: .74rem Consolas, monospace; color: var(--muted) }
+.step { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px }
+.step .nm { text-align: center; font-weight: 600; color: var(--gold) }
+.step .nm small { display: block; font: .7rem Consolas, monospace; color: var(--muted); font-weight: 400 }
+button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer }
+button:hover { border-color: var(--gold) }
+.box { border-radius: 8px; padding: 8px 10px; border: 1px solid var(--line); background: var(--panel) }
+.box.danger { border: 2px solid var(--danger); background: var(--danger-soft) }
+.box.warn { border-color: var(--warn); background: var(--warn-soft) }
+.box.danger h2 { color: var(--danger) } .box.warn h2 { color: var(--warn) }
+.it { padding: 4px 0; border-top: 1px solid var(--line) }
+.it:first-of-type { border-top: 0 }
+.it b { font-weight: 600 }
+.it .d { color: var(--muted); font-size: .85rem }
+.it .t { color: var(--danger); font-size: .85rem }
+.prog { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 3px 0 }
+.prog .bar { grid-column: 1 / -1; height: 5px }
+.toast { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 5; background: var(--ok-soft); border: 2px solid var(--ok); border-radius: 10px; padding: 10px 12px; font-weight: 600; box-shadow: 0 6px 24px #000a }
+.toast.bad { background: var(--danger-soft); border-color: var(--danger) }
+.run { color: var(--gold) }
+.box.sol { border-color: var(--gold); background: var(--gold-soft) }
+.box.sol h2 { color: var(--gold) }
+.tabs { display: flex; gap: 4px }
+.tabs button { flex: 1; padding: 5px 4px; font-size: .8rem }
+.tabs button[aria-pressed="true"] { background: var(--gold); color: var(--bg); border-color: var(--gold); font-weight: 600 }
+.ck { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; padding: 5px 0; border-top: 1px solid var(--line); cursor: pointer }
+.ck:first-of-type { border-top: 0 }
+.ck input { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--ok); cursor: pointer }
+.ck.done { opacity: .5 }
+.ck.next { background: var(--gold-soft); margin: 0 -10px; padding: 5px 10px; box-shadow: inset 3px 0 0 var(--gold) }
+.ck .d, .ck .t { grid-column: 2 }
+details.grp { border-top: 1px solid var(--line); padding: 4px 0 }
+details.grp:first-of-type { border-top: 0 }
+details.grp > summary { cursor: pointer; font-weight: 600; padding: 2px 0 }
+details.grp > summary .log { font-weight: 400 }
+.row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px }
+.lien { background: none; border: 0; padding: 0; color: var(--gold); text-decoration: underline; font-size: .8rem }
+</style></head><body>
+<div class="wrap">
+  <div class="top">
+    <h1 id="name">Chargement…</h1>
+    <div class="bar"><div id="pbar" style="width:0"></div></div>
+    <div class="log" id="count"></div>
+    <div class="log run" id="run" hidden></div>
+  </div>
+  <div class="step" id="stepBox" hidden>
+    <button type="button" id="prev" title="Étape précédente">◀</button>
+    <div class="nm"><span id="stepName"></span><small id="stepInfo"></small></div>
+    <button type="button" id="next" title="Étape suivante (aussi sur le Stream Deck)">▶</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="content"></div>
+  <div class="log" id="foot"></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script>
+const TOKEN = "__CHASSEUR_TOKEN__";
+const $ = (s) => document.querySelector(s);
+const APPID = Number(new URLSearchParams(location.search).get("appid")) || 0;
+const KEY = "a" + APPID;
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "X-Token": TOKEN, ...(opts.headers || {}) } });
+  if (!r.ok) throw new Error((await r.text().catch(() => "")) || ("erreur " + r.status));
+  return r;
+}
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const hhmm = (t) => new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://")) ? u : null;
+
+/* ---------- Steam: profile page (every 5 min) + client cache on this PC (every 20 s, instant unlocks) ---------- */
+let steam = {};
+function parseKV(b) {
+  let i = 0;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), td = new TextDecoder();
+  const str = () => { let e = b.indexOf(0, i); if (e < 0) e = b.length; const s = td.decode(b.subarray(i, e)); i = e + 1; return s; };
+  const obj = (depth) => {
+    const o = {};
+    while (i < b.length) {
+      const t = b[i++];
+      if (t === 8 || t === 11) return o;
+      const k = str();
+      if (t === 0) o[k] = depth > 30 ? {} : obj(depth + 1);
+      else if (t === 1) o[k] = str();
+      else if (t === 2 || t === 4 || t === 6) { o[k] = dv.getInt32(i, true); i += 4; }
+      else if (t === 3) { o[k] = dv.getFloat32(i, true); i += 4; }
+      else if (t === 7 || t === 10) { o[k] = Number(dv.getBigInt64(i, true)); i += 8; }
+      else throw new Error("format inconnu");
+    }
+    return o;
+  };
+  return obj(0);
+}
+async function statsFile(name) {
+  try { return new Uint8Array(await (await api("/api/statsbin?name=" + encodeURIComponent(name))).arrayBuffer()); } catch { return null; }
+}
+async function localStats() {
+  if (!steam.id64) return null;
+  const acc = (BigInt(steam.id64) - 76561197960265728n).toString();
+  const [sb, ub] = await Promise.all([statsFile(`UserGameStatsSchema_${APPID}.bin`), statsFile(`UserGameStats_${acc}_${APPID}.bin`)]);
+  if (!sb) return null;
+  const schema = parseKV(sb)?.[String(APPID)]?.stats || {};
+  const user = ub ? (parseKV(ub)?.cache || {}) : {};
+  const val = {}, done = {}, progress = {};
+  for (const [id, s] of Object.entries(schema)) if (!s.bits && s.name) {
+    let v = user[id]?.data ?? s.default ?? 0;
+    if ((s.type === "FLOAT" || s.type === 2) && user[id]?.data != null) { const d = new DataView(new ArrayBuffer(4)); d.setInt32(0, v, true); v = d.getFloat32(0, true); }
+    val[s.name] = Number(v) || 0;
+  }
+  for (const [id, s] of Object.entries(schema)) if (s.bits) {
+    const bits = (user[id]?.data ?? 0) >>> 0, times = user[id]?.AchievementTimes || {};
+    for (const [b, a] of Object.entries(s.bits)) {
+      const api = String(a.name || "").toLowerCase();
+      if (!api) continue;
+      if ((bits >>> Number(b)) & 1) done[api] = Number(times[b]) || 0;
+      const p = a.progress;
+      if (p?.value?.operation === "statvalue" && p.value.operand1 in val && Number(p.max_val) > 0) progress[api] = { cur: Math.floor(val[p.value.operand1]), max: Number(p.max_val) };
+    }
+  }
+  return { done, progress };
+}
+async function webList() {
+  const xml = await (await api("/api/get?url=" + encodeURIComponent(`https://steamcommunity.com/profiles/${steam.id64}/stats/${APPID}/achievements/?xml=1&l=french`))).text();
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  const nodes = [...doc.querySelectorAll("achievements > achievement")];
+  if (!nodes.length) throw new Error("profil privé ou jeu sans succès");
+  const t = (n, s) => (n.querySelector(s)?.textContent || "").trim();
+  return nodes.map((n) => ({
+    api: t(n, "apiname").toLowerCase(), name: t(n, "name"), desc: t(n, "description"),
+    done: n.getAttribute("closed") === "1", icon: safeUrl(t(n, "iconClosed")), iconOff: safeUrl(t(n, "iconOpen")),
+    when: Number(t(n, "unlockTimestamp")) || null,
+  }));
+}
+
+/* ---------- guide model (same rules as the main app) ---------- */
+let G = null;
+async function loadRec() { return (await api("/api/guide?key=" + KEY)).json(); }
+// re-read the file and change only what this window owns, so the main window's (and the phone's) edits are kept.
+// patch: fields to set, or a function that edits the guide
+async function saveRec(patch) {
+  let d = null;
+  try { d = await loadRec(); } catch {}
+  d = d || G;
+  if (typeof patch === "function") patch(d); else Object.assign(d, patch);
+  d.updated = Math.max(Date.now(), (d.updated || 0) + 1);
+  await api("/api/guide?key=" + KEY, { method: "POST", body: JSON.stringify(d) });
+  G = d;
+}
+function merged() {
+  const g = G.guide; if (!g) return [];
+  const steamMap = new Map((G.steamList || []).map((a) => [a.api, a]));
+  const order = new Map(g.etapes.map((e, i) => [e.id, i]));
+  // ticked by hand (here, main window, phone) counts too, until Steam confirms it
+  const rows = g.succes.map((s, i) => {
+    const st = steamMap.get(s.api);
+    return { ...s, i, st, done: !!st?.done || !!G.manual?.[s.api], si: s.etape != null && order.has(s.etape) ? order.get(s.etape) : null };
+  });
+  const inGuide = new Set(g.succes.map((s) => s.api));
+  for (const a of G.steamList || []) if (!inGuide.has(a.api))
+    rows.push({ api: a.api, nom: a.name, comment: a.desc, i: 999, st: a, done: a.done || !!G.manual?.[a.api], si: null, ratable: false, conditionnel: false });
+  return rows;
+}
+function autoStep(rows) { let best = -1; for (const r of rows) if (r.done && r.si != null && r.si > best) best = r.si; return Math.max(best, 0); }
+function currentStep(rows) {
+  const n = G.guide?.etapes?.length || 0; if (!n) return null;
+  return G.step != null && G.step >= 0 && G.step < n ? G.step : autoStep(rows);
+}
+const missable = (r) => r.ratable || r.conditionnel;
+
+/* ---------- render: what the player chose to see (step-by-step, missables, the achievements list) ---------- */
+const mem = { get(k, d) { try { const v = localStorage.getItem("chasseur-mini:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("chasseur-mini:" + k, JSON.stringify(v)); } catch {} } };
+const VUES = [["sol", "📜 Pas à pas"], ["rat", "⚠ Ratables"], ["liste", "🏆 Succès"]];
+const vue = () => { const v = mem.get("vue", null); return VUES.some(([k]) => k === v) ? v : G.soluce?.chapitres?.length ? "sol" : "rat"; };
+
+function render() {
+  if (!G?.guide) { $("#name").textContent = "Pas de guide pour ce jeu"; return; }
+  const g = G.guide, rows = merged(), cur = currentStep(rows), v = vue();
+  const done = rows.filter((r) => r.done).length;
+  $("#name").textContent = G.name;
+  $("#pbar").style.width = (rows.length ? 100 * done / rows.length : 0).toFixed(1) + "%";
+  $("#count").textContent = `${done}/${rows.length} succès` + (g.duree100 ? ` · 100 % : ${g.duree100}` : "");
+  const plan = g.plan?.length > 1 ? g.plan.find((p) => p.partie === (G.run || g.plan[0].partie)) : null;
+  $("#run").hidden = !plan;
+  if (plan) $("#run").textContent = `${plan.nom}${plan.conditions ? " · " + plan.conditions : ""}`;
+
+  // the guide's steps (◀ ▶): for the missables and the list; the walkthrough has its own chapters
+  $("#stepBox").hidden = cur == null || v === "sol";
+  if (cur != null) {
+    $("#stepName").textContent = g.etapes[cur].nom;
+    $("#stepInfo").textContent = `Étape ${cur + 1}/${g.etapes.length} · ${G.step == null ? "auto d'après tes succès" : "choisie à la main"}`;
+    $("#prev").disabled = cur <= 0; $("#next").disabled = cur >= g.etapes.length - 1;
+  }
+  $("#tabs").replaceChildren(...VUES.map(([k, t]) => h("button", { type: "button", "aria-pressed": String(k === v), onclick: () => {
+    mem.set("vue", k); recents.clear(); render();
+    const ici = k === "liste" && document.querySelector("details.grp[open]");
+    if (ici) ici.scrollIntoView({ block: "start" }); else scrollTo(0, 0);
+  } }, t)));
+  const parts = v === "sol" ? vueSoluce() : v === "liste" ? vueListe(rows, cur) : vueRatables(rows, cur, plan);
+  $("#content").replaceChildren(...parts.filter(Boolean));   // replaceChildren would write empty boxes as "null"
+  $("#foot").textContent = (G.steamSync ? "Steam lu à " + hhmm(G.steamSync) : "") + (lastLocal ? " · cache Steam du PC à " + hhmm(lastLocal) : "");
+}
+
+function vueRatables(rows, cur, plan) {
+  const inRun = (r) => !plan || (r.partie || 1) === plan.partie;
+  const left = rows.filter((r) => !r.done);
+  const passed = cur == null ? [] : left.filter((r) => missable(r) && r.si != null && r.si < cur);
+  const now = left.filter((r) => missable(r) && (cur == null ? r.si == null : r.si === cur) && inRun(r));
+  const soon = cur == null ? [] : left.filter((r) => missable(r) && r.si === cur + 1 && inRun(r));
+  const todo = cur == null ? [] : left.filter((r) => !missable(r) && r.si === cur && inRun(r));
+  const prog = left.filter((r) => G.progress?.[r.api]).sort((a, b) => G.progress[b.api].cur / G.progress[b.api].max - G.progress[a.api].cur / G.progress[a.api].max);
+  const item = (r, trap) => h("div", { class: "it" },
+    h("b", { text: r.nom || r.api }), r.online ? " 🌐" : null, r.dlc ? " (DLC)" : null,
+    r.comment ? h("div", { class: "d", text: r.comment }) : null,
+    trap && r.piege ? h("div", { class: "t", text: "⚠ " + r.piege }) : null);
+  const box = (cls, title, list, trap) => list.length ? h("div", { class: "box " + cls }, h("h2", { text: title }), ...list.map((r) => item(r, trap))) : null;
+  return [
+    box("warn", "Avant de quitter cette étape", now, true),
+    passed.length ? h("details", { class: "box danger", open: passed.length <= 3 || null },
+      h("summary", { style: "cursor:pointer" }, h("h2", { style: "display:inline", text: `⚠ ${passed.length} ratable${passed.length > 1 ? "s" : ""} peut-être loupé${passed.length > 1 ? "s" : ""}` })),
+      ...passed.map((r) => h("div", { class: "it" }, h("b", { text: r.nom }), r.rattrapage ? h("div", { class: "d", text: "Si raté : " + r.rattrapage }) : null))) : null,
+    box("", "À faire dans cette étape", todo.slice(0, 6), false),
+    box("", "Ratables de l'étape suivante", soon, true),
+    prog.length ? h("div", { class: "box" }, h("h2", { text: "En cours" }), ...prog.slice(0, 5).map((r) => {
+      const p = G.progress[r.api];
+      return h("div", { class: "prog" }, h("span", { text: r.nom }), h("span", { class: "log", text: `${p.cur}/${p.max}` }),
+        h("div", { class: "bar" }, h("div", { style: `width:${Math.min(100, 100 * p.cur / p.max).toFixed(1)}%` })));
+    })) : null,
+    !left.length ? h("div", { class: "box", text: "🏆 100 % ! Tous les succès sont obtenus." }) : null,
+    left.length && !passed.length && !now.length && !todo.length && !soon.length ? h("div", { class: "box", text: "Rien de ratable ici : avance tranquille." }) : null,
+  ];
+}
+
+// the walkthrough: the last ticked box, then the next ones, each tickable here
+function vueSoluce() {
+  const S = G.soluce;
+  if (!S?.chapitres?.length) return [h("div", { class: "box", text: "Pas de soluce pas à pas pour ce jeu : choisis « Ratables » ou « Succès »." })];
+  const done = G.soluceDone || {}, list = soluceSteps(S), n = list.filter((x) => done[x.id]).length;
+  const k = list.findIndex((x) => !done[x.id]);
+  if (k < 0) return [h("div", { class: "box sol" }, h("h2", { text: `📜 Soluce · ${n}/${list.length}` }), h("div", { text: "Tout est coché ! 🏆" }), boutonsSoluce())];
+  const vus = list.slice(Math.max(0, k - 1), k + 5);
+  let chap = null;
+  const lignes = [];
+  for (const x of vus) {
+    if (x.chap !== chap) { chap = x.chap; lignes.push(h("div", { class: "log", style: "margin-top:4px", text: chap })); }
+    const ok = !!done[x.id];
+    lignes.push(h("label", { class: "ck" + (ok ? " done" : "") + (x === list[k] ? " next" : "") },
+      h("input", { type: "checkbox", checked: ok || null, onchange: (e) => setSol(x.id, e.target.checked) }),
+      h("span", {}, h("b", { text: x.e.nom || "" }), solRatable(x.e) ? h("span", { class: "t", text: " · ratable" }) : null),
+      x.e.d ? h("div", { class: "d", text: x.e.d.replace(/<q>/g, "« ").replace(/<\/q>/g, " »") }) : null,
+      x.e.n ? h("div", { class: "t", text: "⚠ " + x.e.n }) : null));
+  }
+  return [h("div", { class: "box sol" }, h("h2", { text: `📜 Soluce · ${n}/${list.length}` }), ...lignes, boutonsSoluce())];
+}
+const boutonsSoluce = () => h("div", { class: "row" },
+  h("button", { type: "button", onclick: () => tickSoluce(-1) }, "↶ Décocher"),
+  h("button", { type: "button", onclick: () => tickSoluce(1) }, "✓ Cocher"));
+
+// the achievements left, by step of the guide (the current one open), each tickable by hand;
+// one ticked here stays in sight (to untick a mistake) until the view changes
+const recents = new Set();
+function vueListe(rows, cur) {
+  const tous = mem.get("tous", false), et = G.guide.etapes || [];
+  const ligne = (r) => h("label", { class: "ck" + (r.done ? " done" : "") },
+    h("input", { type: "checkbox", checked: r.done || null, disabled: r.st?.done || null, title: r.st?.done ? "Obtenu sur Steam" : null, onchange: (e) => { recents.add(r.api); setManual(r.api, e.target.checked); } }),
+    h("span", {}, h("b", { text: r.nom || r.api }), missable(r) ? h("span", { class: "t", text: " · ratable" }) : null, r.online ? " 🌐" : null),
+    r.comment ? h("div", { class: "d", text: r.comment }) : null);
+  const vis = (l) => (tous ? l : l.filter((r) => !r.done || recents.has(r.api)));
+  const groupes = et.map((e, i) => ({ nom: e.nom, i, l: rows.filter((r) => r.si === i) }));
+  const sans = rows.filter((r) => r.si == null);
+  if (sans.length) groupes.push({ nom: et.length ? "Quand tu veux" : "Succès", i: null, l: sans });
+  const ouverts = mem.get("ouverts:" + KEY, {});
+  const blocs = groupes.filter((gr) => gr.l.length).map((gr) => {
+    const fait = gr.l.filter((r) => r.done).length, ici = gr.i === cur, cle = gr.i ?? "x";
+    const d = h("details", { class: "grp", open: ici || ouverts[cle] || groupes.length === 1 ? true : null },
+      h("summary", {}, (ici ? "📍 " : "") + gr.nom + " ", h("span", { class: "log", text: `${fait}/${gr.l.length}` })),
+      ...(vis(gr.l).length ? vis(gr.l).map(ligne) : [h("div", { class: "d", text: "Tous obtenus." })]));
+    d.addEventListener("toggle", () => { const o = mem.get("ouverts:" + KEY, {}); if (d.open) o[cle] = 1; else delete o[cle]; mem.set("ouverts:" + KEY, o); });
+    return d;
+  });
+  return [h("div", { class: "box" },
+    h("button", { type: "button", class: "lien", onclick: () => { mem.set("tous", !tous); render(); } }, tous ? "Cacher les succès obtenus" : "Voir aussi les succès obtenus"),
+    ...blocs)];
+}
+
+/* ---------- unlocks: toast + sound + OBS overlay ---------- */
+let toastT = null;
+function toast(text, bad) {
+  const t = $("#toast"); t.textContent = text; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, bad ? 15000 : 8000);
+}
+function beep(bad) {
+  try {
+    const a = new AudioContext();
+    (bad ? [440, 330] : [880, 1320]).forEach((f, i) => {
+      const o = a.createOscillator(), g = a.createGain(), t0 = a.currentTime + i * .18;
+      o.frequency.value = f; g.gain.setValueAtTime(.12, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + .4);
+      o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + .4);
+    });
+  } catch {}
+}
+let lastUnlock = null;
+async function pushOverlay() {
+  if (!G) return;
+  const list = G.steamList || [];
+  await api("/api/overlay", { method: "POST", body: JSON.stringify({ appid: APPID, jeu: G.name, fait: list.filter((a) => a.done).length, total: list.length, dernier: lastUnlock }) }).catch(() => {});
+}
+async function onUnlocked(fresh, before) {
+  if (!fresh.length) return;
+  const a = fresh[fresh.length - 1];
+  lastUnlock = { nom: a.name, icon: a.icon, at: Date.now() };
+  const rows = merged(), cur = currentStep(rows);
+  const missed = cur == null ? [] : rows.filter((r) => !r.done && missable(r) && r.si != null && r.si < cur && !(before ?? []).includes(r.api));
+  if (missed.length) { beep(true); toast(`⚠ Tu viens de passer une étape sans : ${missed.map((r) => r.nom).join(", ")}`, true); }
+  else { beep(false); toast(`🏆 ${fresh.map((x) => x.name).join(", ")}`); }
+  await saveRec({ steamList: G.steamList, steamSync: G.steamSync, progress: G.progress });
+  pushOverlay();
+}
+// ratables already behind before this unlock (so only the newly passed ones raise the alarm)
+const passedNow = () => { const rows = merged(), cur = currentStep(rows); return cur == null ? [] : rows.filter((r) => !r.done && missable(r) && r.si != null && r.si < cur).map((r) => r.api); };
+
+let lastLocal = 0, lastWeb = 0;
+async function scanLocal() {
+  const loc = await localStats().catch(() => null);
+  if (!loc || !G?.steamList) return;
+  lastLocal = Date.now();
+  const before = passedNow();
+  const fresh = [];
+  for (const a of G.steamList) if (!a.done && loc.done[a.api] != null) { a.done = true; a.when = loc.done[a.api] || Math.floor(Date.now() / 1000); fresh.push(a); }
+  const progChanged = JSON.stringify(loc.progress) !== JSON.stringify(G.progress || {});
+  G.progress = loc.progress;
+  if (fresh.length) await onUnlocked(fresh, before);
+  else if (progChanged) await saveRec({ progress: G.progress });
+  render();
+}
+async function scanWeb() {
+  try {
+    const list = await webList();
+    const old = new Map((G.steamList || []).map((a) => [a.api, a.done]));
+    const before = passedNow();
+    const fresh = list.filter((a) => a.done && old.get(a.api) === false);
+    for (const a of list) if (!a.done && old.get(a.api)) a.done = true;   // the client cache saw it first
+    G.steamList = list; G.steamSync = lastWeb = Date.now();
+    if (fresh.length) await onUnlocked(fresh, before);
+    else await saveRec({ steamList: G.steamList, steamSync: G.steamSync });
+  } catch (e) { console.warn("steam", e); }
+  render();
+}
+
+/* ---------- steps: buttons here, or the Stream Deck key (file « demandes/commande.txt » read by the server) ---------- */
+async function moveStep(d) {
+  const rows = merged(), cur = currentStep(rows), n = G.guide?.etapes?.length || 0;
+  if (cur == null) return;
+  const s = Math.max(0, Math.min(n - 1, cur + d));
+  if (s === cur) { toast(d > 0 ? "Tu es déjà à la dernière étape." : "Tu es déjà à la première étape."); return; }
+  const missed = d > 0 ? rows.filter((r) => !r.done && missable(r) && r.si === cur) : [];
+  await saveRec({ step: s });
+  render();
+  if (missed.length) { beep(true); toast(`⚠ Tu quittes l'étape sans : ${missed.map((r) => r.nom).join(", ")}`, true); }
+  else toast(`Étape ${s + 1} : ${G.guide.etapes[s].nom}`);
+}
+$("#prev").onclick = () => moveStep(-1);
+$("#next").onclick = () => moveStep(1);
+
+/* ---------- step-by-step walkthrough: tick the next box / untick the last one (Stream Deck COCHER / DÉCOCHER) ---------- */
+function soluceSteps(S) {
+  const out = [];
+  S.chapitres.forEach((c, ci) => c.etapes.forEach((e, si) => { if (!e.zone) out.push({ id: `${ci}-${si}`, e, chap: c.nom }); }));
+  return out;
+}
+async function tickSoluce(dir) {
+  let d = null;
+  try { d = await loadRec(); } catch {}
+  if (d) G = d;
+  if (!G.soluce?.chapitres?.length) { toast("Pas de soluce pas à pas pour ce jeu."); return; }
+  const done = G.soluceDone || {}, list = soluceSteps(G.soluce);
+  const st = dir > 0 ? list.find((x) => !done[x.id]) : [...list].reverse().find((x) => done[x.id]);
+  if (!st) { toast(dir > 0 ? "Soluce terminée : tout est coché !" : "Aucune case cochée."); return; }
+  await setSol(st.id, dir > 0);
+  toast((dir > 0 ? "✓ Coché : " : "↩ Décoché : ") + st.e.nom);
+}
+// one box of the walkthrough / one achievement ticked by hand
+async function setSol(id, on) {
+  await saveRec((d) => { d.soluceDone ||= {}; if (on) d.soluceDone[id] = 1; else delete d.soluceDone[id]; }).catch((e) => toast("Pas enregistré : " + e.message, true));
+  render();
+}
+async function setManual(api, on) {
+  await saveRec((d) => { (d.manual ||= {})[api] = on; }).catch((e) => toast("Pas enregistré : " + e.message, true));
+  render();
+}
+// "ratable" on a soluce step: an achievement step follows the achievement itself (the step's own flag was often wrong)
+function solRatable(e) {
+  if (e.k === "warn") return false;   // already says « Attention »
+  if (e.k !== "ach") return !!e.r;
+  const cle = (t) => String(t || "").replace(/\(.*?\)/g, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const succ = G.guide?.succes || [], parNom = new Map();
+  for (const x of succ) { if (x.nom) parNom.set(cle(x.nom), x); const st = G.steamList?.find((a) => a.api === x.api); if (st?.name) parNom.set(cle(st.name), x); }
+  const found = new Set(), byApi = e.api && succ.find((x) => x.api === e.api);
+  if (byApi) found.add(byApi);
+  else for (const bout of [e.nom, ...String(e.nom || "").split(/\s*[,;/+·]\s*|\s+et\s+/)]) { const x = parNom.get(cle(bout)); if (x) found.add(x); }
+  return found.size ? [...found].some((x) => x.ratable) : !!e.r;
+}
+async function readCommand() {
+  const c = (await (await api("/api/commande")).text().catch(() => "")).trim();
+  if (c === "suivante") moveStep(1);
+  else if (c === "precedente") moveStep(-1);
+  else if (c === "cocher") tickSoluce(1);
+  else if (c === "decocher") tickSoluce(-1);
+}
+
+(async () => {
+  try {
+    steam = await (await api("/api/steam")).json();
+    G = await loadRec();
+  } catch (e) { $("#name").textContent = "Guide introuvable"; $("#foot").textContent = e.message; return; }
+  document.title = "Chasseur · En jeu · " + G.name;
+  render();
+  await scanLocal();
+  await scanWeb();
+  pushOverlay();
+  setInterval(scanLocal, 20e3);
+  setInterval(() => { if (Date.now() - lastWeb > 5 * 60e3) scanWeb(); }, 30e3);
+  setInterval(pushOverlay, 30e3);
+  setInterval(() => readCommand().catch(() => {}), 2000);
+  // boxes ticked in the main window show up here too
+  setInterval(async () => { const d = await loadRec().catch(() => null); if (d && (d.updated || 0) > (G.updated || 0)) { G = d; render(); } }, 5000);
+})();
+</script>
+</body></html>

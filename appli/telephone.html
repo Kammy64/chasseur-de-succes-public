@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10151c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Succès">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icone.png">
+<link rel="apple-touch-icon" href="icone.png">
+<title>Chasseur de Succès</title>
+<style>
+:root {
+  --bg: #dcd7cd; --panel: #ebe6dc; --ink: #2b2925; --muted: #625d55; --line: #c9c1b3;
+  --gold: #94600f; --gold-soft: #e8d9bb; --danger: #a3242e; --danger-soft: #ecd3d1;
+  --warn: #8a5300; --warn-soft: #eedfc2; --ok: #1d6e44; --ok-soft: #d3e3d4; --cond: #4b41a6; --cond-soft: #dcd8e8;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151c; --panel: #18202a; --ink: #e7ecf2; --muted: #94a2b3; --line: #2a3542;
+  --gold: #e3a940; --gold-soft: #3a2c12; --danger: #ff6b76; --danger-soft: #3d1a1e;
+  --warn: #ffb547; --warn-soft: #3a2a10; --ok: #5fd39a; --ok-soft: #133324; --cond: #a99fff; --cond-soft: #252046; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10151c; --panel: #18202a; --ink: #e7ecf2; --muted: #94a2b3; --line: #2a3542;
+  --gold: #e3a940; --gold-soft: #3a2c12; --danger: #ff6b76; --danger-soft: #3d1a1e;
+  --warn: #ffb547; --warn-soft: #3a2a10; --ok: #5fd39a; --ok-soft: #133324; --cond: #a99fff; --cond-soft: #252046; color-scheme: dark }
+* { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; padding-bottom: calc(84px + env(safe-area-inset-bottom)) }
+button { font: inherit; color: inherit }
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 10px }
+.top h1 { font-size: 1.05rem; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.icon-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 42px; height: 42px; padding: 0 10px; cursor: pointer }
+.wrap { padding: 12px 16px; max-width: 760px; margin: 0 auto }
+.banner { border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: .93rem }
+.banner.err { background: var(--danger-soft); color: var(--danger) }
+.banner.info { background: var(--gold-soft) }
+.muted { color: var(--muted) }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px }
+.game { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer }
+.game img { width: 92px; height: 34px; object-fit: cover; border-radius: 6px; flex: none; background: var(--line) }
+.game b { display: block }
+.cat { font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 16px 2px 6px }
+.tabs { display: flex; gap: 8px; margin-bottom: 12px }
+.tabs button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer }
+.tabs button[aria-pressed="true"] { background: var(--gold); color: var(--bg); border-color: var(--gold); font-weight: 600 }
+.prog { height: 8px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 6px 0 2px }
+.prog i { display: block; height: 100%; background: var(--ok) }
+details.ch { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; overflow: hidden }
+details.ch > summary { list-style: none; padding: 12px; cursor: pointer; display: flex; gap: 10px; align-items: baseline }
+details.ch > summary::-webkit-details-marker { display: none }
+details.ch > summary::before { content: "▸"; color: var(--muted) }
+details.ch[open] > summary::before { content: "▾" }
+details.ch > summary b { flex: 1 }
+.count { font-size: .85rem; color: var(--muted); white-space: nowrap }
+.ch.fini > summary b { color: var(--muted) }
+.zone { padding: 10px 12px 4px; font-weight: 600; color: var(--gold); border-top: 1px solid var(--line) }
+.step { display: flex; gap: 12px; padding: 12px; border-top: 1px solid var(--line); cursor: pointer }
+.step input { width: 26px; height: 26px; flex: none; margin: 1px 0 0; accent-color: var(--ok) }
+.step.done { opacity: .5 }
+.step.next { background: var(--gold-soft); box-shadow: inset 4px 0 0 var(--gold) }
+.step .txt { min-width: 0; flex: 1 }
+.step q { font-style: italic; color: var(--gold) }
+.pill { display: inline-block; font-size: .75rem; font-weight: 600; border-radius: 999px; padding: 1px 8px; margin: 0 6px 2px 0; vertical-align: 1px }
+.p-ach { background: var(--ok-soft); color: var(--ok) }
+.p-warn, .p-rat { background: var(--danger-soft); color: var(--danger) }
+.p-item, .p-log { background: var(--gold-soft); color: var(--gold) }
+.p-choice, .p-cond { background: var(--cond-soft); color: var(--cond) }
+.p-bug { background: var(--warn-soft); color: var(--warn) }
+.note { font-size: .88rem; color: var(--muted); margin-top: 2px }
+.shots { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap }
+.shots img { height: 84px; max-width: 46%; object-fit: cover; border-radius: 8px; background: var(--line) }
+.vid { display: inline-block; margin-top: 6px; color: var(--gold); font-weight: 600 }
+.ach { display: flex; gap: 12px }
+.ach img { width: 48px; height: 48px; border-radius: 8px; flex: none; background: var(--line) }
+.ach.done { opacity: .55 }
+.ach .nm { font-weight: 600 }
+.step.ach { align-items: flex-start }
+.step.ach img { width: 44px; height: 44px }
+.step input:disabled { opacity: 1 }
+.ch.ici { border-color: var(--gold) }
+.ici-bar { padding: 0 12px 10px }
+.lien { background: none; border: 0; padding: 4px 0; color: var(--gold); font-weight: 600; text-decoration: underline; cursor: pointer; text-align: left }
+.piege { color: var(--danger); font-size: .9rem; margin-top: 4px }
+.rattr { color: var(--muted); font-size: .88rem; margin-top: 2px }
+.foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: 8px }
+.foot button { flex: 1; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-weight: 600 }
+.foot .primary { background: var(--gold); color: var(--bg); border-color: var(--gold) }
+.lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(5, 8, 12, .92); display: grid; place-items: center; padding: 16px }
+.lightbox img { max-width: 100%; max-height: 90vh; border-radius: 8px }
+.toggle { display: flex; gap: 8px; align-items: center; margin: 0 2px 10px; font-size: .93rem }
+.toggle input { width: 20px; height: 20px }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="icon-btn" id="back" type="button" aria-label="Mes guides" hidden>←</button>
+  <h1 id="title">Chasseur de Succès</h1>
+  <button class="icon-btn" id="theme" type="button" aria-label="Changer de thème">◐</button>
+</header>
+<main class="wrap">
+  <div id="err" class="banner err" hidden></div>
+  <section id="liste"></section>
+  <section id="guide" hidden></section>
+</main>
+<nav class="foot" id="foot" hidden>
+  <button type="button" id="undo">↶ Décocher</button>
+  <button type="button" class="primary" id="tick">✓ Cocher</button>
+  <button type="button" id="goto" aria-label="Aller à l'étape en cours">⤓</button>
+</nav>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const ls = { get(k, d) { try { const v = localStorage.getItem("chasseur-tel:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("chasseur-tel:" + k, JSON.stringify(v)); } catch {} } };
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  return e;
+}
+const img = (url, attrs = {}) => h("img", { alt: "", loading: "lazy", src: "api/img?url=" + encodeURIComponent(url), onerror: (e) => e.target.remove(), ...attrs });
+// "Answer <q>Yes</q>" → text + quoted replies, nothing else from the guide is read as HTML
+function rich(s) {
+  const out = []; let last = 0; const rx = /<q>([\s\S]*?)<\/q>/g; let m;
+  const plain = (t) => t.replace(/<[^>]*>/g, "");
+  while ((m = rx.exec(s))) { out.push(plain(s.slice(last, m.index)), h("q", { text: plain(m[1]) })); last = rx.lastIndex; }
+  out.push(plain(s.slice(last)));
+  return out;
+}
+
+// theme: like the PC app, dark unless chosen
+function applyTheme() { const t = ls.get("theme", null); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+applyTheme();
+$("#theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  ls.set("theme", dark ? "light" : "dark"); applyTheme();
+};
+
+async function get(path) {
+  const r = await fetch(path, { cache: "no-store" });
+  if (!r.ok) throw new Error(await r.text().catch(() => "erreur " + r.status));
+  return r;
+}
+function showErr(on) {
+  $("#err").hidden = !on;
+  $("#err").textContent = "Le PC ne répond pas. L'appli Chasseur de Succès doit être ouverte sur le PC, et ce téléphone sur le même Wi-Fi.";
+}
+
+let G = null, tab = ls.get("tab", "soluce"), busy = 0;
+
+/* ---------- my guides ---------- */
+async function showList() {
+  G = null; ls.set("open", null);
+  $("#guide").hidden = true; $("#liste").hidden = false; $("#back").hidden = true; $("#foot").hidden = true;
+  $("#title").textContent = "Mes guides";
+  let l;
+  try { l = await (await get("api/guides")).json(); showErr(false); } catch { showErr(true); return; }
+  l = (Array.isArray(l) ? l : [l]).filter(Boolean).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const box = $("#liste"); box.replaceChildren();
+  if (!ls.get("astuce", false)) box.append(h("div", { class: "banner info" },
+    "Astuce : ajoute cette page à ton écran d'accueil (menu du navigateur > « Ajouter à l'écran d'accueil ») pour l'ouvrir comme une appli. ",
+    h("button", { type: "button", class: "icon-btn", style: "height:32px;min-width:0", onclick: (e) => { ls.set("astuce", true); e.target.parentElement.remove(); } }, "OK")));
+  if (!l.length) { box.append(h("p", { class: "muted", text: "Aucun guide pour l'instant : crée-en un dans l'appli sur le PC." })); return; }
+  const cats = new Map();
+  for (const g of l) { const c = g.categorie || ""; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(g); }
+  const order = [...cats.keys()].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+  for (const c of order) {
+    if (order.length > 1) box.append(h("div", { class: "cat", text: c || "Sans catégorie" }));
+    for (const g of cats.get(c)) box.append(h("button", { type: "button", class: "card game", onclick: () => openGuide(g.key) },
+      g.logo ? img(g.logo) : (g.appid ? img(`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${g.appid}/capsule_184x69.jpg`) : null),
+      h("div", {}, h("b", { text: g.name || g.key }))));
+  }
+}
+
+/* ---------- one guide ---------- */
+async function openGuide(key) {
+  let d;
+  try { d = await (await get("api/guide?key=" + encodeURIComponent(key))).json(); showErr(false); } catch { showErr(true); return; }
+  G = d; ls.set("open", key); recent.clear();
+  $("#liste").hidden = true; $("#liste").replaceChildren(); $("#guide").hidden = false; $("#back").hidden = false;
+  $("#title").textContent = G.name || key;
+  render(true);
+}
+const steps = () => {
+  const out = [];
+  (G.soluce?.chapitres || []).forEach((c, ci) => (c.etapes || []).forEach((e, si) => { if (!e.zone) out.push({ id: `${ci}-${si}`, e, ci }); }));
+  return out;
+};
+const nextStep = () => steps().find((x) => !G.soluceDone?.[x.id]);
+
+function render(scrollToNext) {
+  const box = $("#guide"), y = scrollY;
+  const hasSol = !!G.soluce?.chapitres?.length;
+  if (!hasSol) tab = "succes";
+  box.replaceChildren(
+    h("div", { class: "tabs" },
+      hasSol ? h("button", { type: "button", "aria-pressed": String(tab === "soluce"), onclick: () => { tab = "soluce"; ls.set("tab", tab); render(true); } }, "📜 Pas à pas") : null,
+      h("button", { type: "button", "aria-pressed": String(tab === "succes"), onclick: () => { tab = "succes"; ls.set("tab", tab); render(); scrollTo(0, 0); } }, "🏆 Succès")),
+    ...(tab === "soluce" ? soluce() : succes()));
+  $("#foot").hidden = tab !== "soluce";
+  if (scrollToNext) goNext(); else scrollTo(0, y);
+}
+
+function soluce() {
+  const all = steps(), done = G.soluceDone || {}, n = all.filter((x) => done[x.id]).length, nx = nextStep();
+  const opened = ls.get("ouverts:" + G.key, {});
+  const frag = [h("div", { class: "card" },
+    h("b", { text: n === all.length ? "Soluce terminée !" : `${n} / ${all.length} étapes faites` }),
+    h("div", { class: "prog" }, h("i", { style: `width:${all.length ? (100 * n / all.length).toFixed(1) : 0}%` })))];
+  G.soluce.chapitres.forEach((c, ci) => {
+    const mine = all.filter((x) => x.ci === ci), fait = mine.filter((x) => done[x.id]).length;
+    const isCur = nx && nx.ci === ci;
+    const d = h("details", { class: "ch" + (fait === mine.length && mine.length ? " fini" : ""), open: isCur || opened[ci] ? true : null },
+      h("summary", {}, h("b", { text: c.nom || `Chapitre ${ci + 1}` }), h("span", { class: "count", text: `${fait}/${mine.length}` })));
+    d.addEventListener("toggle", () => { const o = ls.get("ouverts:" + G.key, {}); if (d.open) o[ci] = 1; else delete o[ci]; ls.set("ouverts:" + G.key, o); });
+    (c.etapes || []).forEach((e, si) => {
+      if (e.zone) { d.append(h("div", { class: "zone", text: e.zone })); return; }
+      const id = `${ci}-${si}`, ok = !!done[id];
+      const kind = { ach: ["🏆 Succès", "p-ach"], warn: ["⚠ Non-retour", "p-warn"], item: ["Objet", "p-item"], log: ["Document", "p-log"], choice: ["Choix", "p-choice"] }[e.k];
+      const shots = (e.medias || []).filter((m) => m && (m.url || typeof m === "string")).slice(0, 2).map((m) => m.url || m);
+      const row = h("label", { class: "step" + (ok ? " done" : "") + (nx?.id === id ? " next" : ""), "data-id": id },
+        h("input", { type: "checkbox", checked: ok || null, onchange: (ev) => tick(id, ev.target.checked) }),
+        h("div", { class: "txt" },
+          h("div", {}, kind ? h("span", { class: "pill " + kind[1], text: kind[0] }) : null, e.r && e.k !== "warn" ? h("span", { class: "pill p-rat", text: "Ratable" }) : null,
+            e.nom ? h("b", { text: e.nom + (e.d ? " · " : "") }) : null, ...rich(e.d || "")),
+          e.n ? h("div", { class: "note", text: "🏆 " + e.n }) : null,
+          e.vid && e.t != null ? h("a", { class: "vid", href: `https://www.youtube.com/watch?v=${encodeURIComponent(e.vid)}&t=${e.t}s`, target: "_blank", rel: "noopener", onclick: (ev) => ev.stopPropagation() }, `▶ Vidéo à ${Math.floor(e.t / 60)}:${String(e.t % 60).padStart(2, "0")}`) : null,
+          shots.length ? h("div", { class: "shots" }, shots.map((u) => img(u, { onclick: (ev) => { ev.preventDefault(); zoom(ev.target.src); } }))) : null));
+      d.append(row);
+    });
+    frag.push(d);
+  });
+  return frag;
+}
+
+// achievements: ticked by hand here (Steam confirms them later), grouped by the guide's steps like on the PC
+const recent = new Set();   // ticked while looking: stays in sight even when obtained ones are hidden
+function achList() {
+  const steam = new Map((G.steamList || []).map((a) => [a.api, a]));
+  const list = G.guide?.succes?.length ? G.guide.succes.map((s) => ({ s, a: steam.get(s.api) || {} }))
+    : (G.steamList || []).map((a) => ({ s: { api: a.api, nom: a.name, comment: a.desc }, a }));
+  if (G.guide?.succes?.length) {
+    const inGuide = new Set(G.guide.succes.map((s) => s.api));
+    for (const a of G.steamList || []) if (!inGuide.has(a.api)) list.push({ s: { api: a.api, nom: a.name, comment: a.desc }, a });
+  }
+  for (const x of list) x.done = !!x.a.done || !!G.manual?.[x.s.api];
+  return list;
+}
+function curStep(list) {
+  const et = G.guide?.etapes || []; if (!et.length) return null;
+  if (G.step != null && G.step >= 0 && G.step < et.length) return G.step;
+  const order = new Map(et.map((e, i) => [e.id, i]));
+  let best = -1;
+  for (const x of list) if (x.done && order.has(x.s.etape)) best = Math.max(best, order.get(x.s.etape));
+  return Math.max(best, 0);
+}
+function succes() {
+  const list = achList(), et = G.guide?.etapes || [], cur = curStep(list);
+  const showDone = ls.get("faits", false), nDone = list.filter((x) => x.done).length;
+  const opened = ls.get("etapes:" + G.key, {});
+  const frag = [h("div", { class: "card" },
+    h("b", { text: nDone === list.length ? "Tous les succès sont obtenus. Bravo !" : `${nDone} / ${list.length} succès obtenus` }),
+    h("div", { class: "prog" }, h("i", { style: `width:${list.length ? (100 * nDone / list.length).toFixed(1) : 0}%` })),
+    h("div", { class: "note", text: "Coche un succès dès que tu l'as : Steam le confirmera sur le PC." }),
+    h("button", { type: "button", class: "lien", onclick: () => { ls.set("faits", !showDone); render(); } },
+      showDone ? "Cacher les succès obtenus" : `Voir aussi les ${nDone} succès obtenus`))];
+  const row = (x) => {
+    const { s, a } = x, steam = !!a.done;
+    return h("label", { class: "step ach" + (x.done ? " done" : "") },
+      h("input", { type: "checkbox", checked: x.done || null, disabled: steam || null, title: steam ? "Obtenu sur Steam" : null,
+        onchange: (ev) => { recent.add(s.api); tickAch(s.api, ev.target.checked); } }),
+      a.icon || a.iconOff ? img(x.done ? a.icon || a.iconOff : a.iconOff || a.icon) : null,
+      h("div", { class: "txt" },
+        h("div", {},
+          steam ? h("span", { class: "pill p-ach", text: "✓ Steam" }) : null,
+          s.ratable ? h("span", { class: "pill p-rat", text: "Ratable" }) : null,
+          s.conditionnel ? h("span", { class: "pill p-cond", text: "Condition" }) : null,
+          s.bug ? h("span", { class: "pill p-bug", text: "🐞 Bugué" }) : null,
+          s.online ? h("span", { class: "pill p-warn", text: "En ligne" }) : null,
+          h("span", { class: "nm", text: s.nom || a.name || s.api })),
+        a.desc && a.desc !== s.comment ? h("div", { class: "note", text: a.desc }) : null,
+        s.comment ? h("div", { style: "margin-top:4px" }, ...rich(s.comment)) : null,
+        s.piege ? h("div", { class: "piege", text: "⚠ " + s.piege }) : null,
+        s.rattrapage ? h("div", { class: "rattr", text: "Rattrapage : " + s.rattrapage }) : null));
+  };
+  const visible = (l) => l.filter((x) => showDone || !x.done || recent.has(x.s.api));
+  if (!et.length) {
+    const l = visible(list);
+    if (l.length) frag.push(h("div", { class: "card", style: "padding:0;overflow:hidden" }, l.map(row)));
+    return frag;
+  }
+  if (G.step != null) frag.push(h("p", { class: "note" }, "Étape choisie à la main. ",
+    h("button", { type: "button", class: "lien", onclick: () => setStep(null) }, "Revenir en automatique (d'après tes succès)")));
+  const order = new Map(et.map((e, i) => [e.id, i]));
+  const groups = et.map(() => []), autres = [];
+  for (const x of list) (order.has(x.s.etape) ? groups[order.get(x.s.etape)] : autres).push(x);
+  const groupe = (nom, l, i) => {
+    const fait = l.filter((x) => x.done).length, ici = i === cur;
+    const d = h("details", { class: "ch" + (fait === l.length && l.length ? " fini" : "") + (ici ? " ici" : ""), open: ici || opened[i ?? "x"] ? true : null },
+      h("summary", {}, h("b", { text: nom }), h("span", { class: "count", text: `${fait}/${l.length}` })));
+    d.addEventListener("toggle", () => { const o = ls.get("etapes:" + G.key, {}); if (d.open) o[i ?? "x"] = 1; else delete o[i ?? "x"]; ls.set("etapes:" + G.key, o); });
+    if (i != null) d.append(h("div", { class: "ici-bar" }, ici ? h("span", { class: "pill p-item", text: "📍 Tu es ici" })
+      : h("button", { type: "button", class: "lien", onclick: () => setStep(i) }, "📍 J'en suis à cette étape")));
+    const v = visible(l);
+    d.append(...(v.length ? v.map(row) : [h("p", { class: "note", style: "padding:0 12px 12px", text: l.length ? "Tous obtenus." : "Pas de succès à cette étape." })]));
+    return d;
+  };
+  et.forEach((e, i) => frag.push(groupe(`${i + 1}. ${e.nom}`, groups[i], i)));
+  if (autres.length) frag.push(groupe("Quand tu veux", autres, null));
+  return frag;
+}
+
+function zoom(src) {
+  const box = h("div", { class: "lightbox", onclick: () => box.remove() }, h("img", { src, alt: "" }));
+  document.body.append(box);
+}
+function goNext() {
+  const n = document.querySelector(".step.next");
+  if (n) { const top = n.getBoundingClientRect().top + scrollY - innerHeight * 0.2; scrollTo({ top: Math.max(0, top), behavior: "smooth" }); }
+  else scrollTo(0, 0);
+}
+
+// a change goes into the guide saved on the PC: re-read it first (the PC may have changed it), then save
+let saving = Promise.resolve();
+function enregistrer(change) {
+  change(G); render();
+  const key = G.key;
+  busy++;
+  saving = saving.then(async () => {
+    try {
+      const d = await (await get("api/guide?key=" + encodeURIComponent(key))).json();
+      change(d);
+      d.updated = Math.max(Date.now(), (d.updated || 0) + 1);   // this phone's clock may be behind the PC's
+      const r = await fetch("api/guide?key=" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+      if (!r.ok) throw new Error("enregistrement refusé");
+      if (G?.key === key) G.updated = d.updated;
+      showErr(false);
+    } catch {
+      showErr(true);
+      // not saved: show what the PC really has
+      try { const d = await (await get("api/guide?key=" + encodeURIComponent(key))).json(); if (G?.key === key) { G = d; render(); } } catch {}
+    }
+    finally { busy--; }
+  });
+}
+function tick(id, on) {
+  enregistrer((g) => { (g.soluceDone ||= {}); if (on) g.soluceDone[id] = 1; else delete g.soluceDone[id]; });
+  if (on) goNext();
+}
+const tickAch = (api, on) => enregistrer((g) => { (g.manual ||= {})[api] = on; });
+const setStep = (i) => { enregistrer((g) => { g.step = i; }); scrollTo(0, 0); };
+$("#tick").onclick = () => { const n = nextStep(); if (n) tick(n.id, true); };
+$("#undo").onclick = () => { const l = steps().filter((x) => G.soluceDone?.[x.id]); const x = l[l.length - 1]; if (x) tick(x.id, false); };
+$("#goto").onclick = goNext;
+$("#back").onclick = showList;
+
+// ticked on the PC (mouse, keyboard shortcut): follow it here
+async function poll() {
+  if (document.hidden || busy) return;
+  try {
+    if (!G) { await get("api/ping"); showErr(false); return; }
+    const d = await (await get("api/guide?key=" + encodeURIComponent(G.key))).json();
+    showErr(false);
+    if (G && d.key === G.key && (d.updated || 0) > (G.updated || 0) && !busy) {
+      const moved = JSON.stringify(d.soluceDone || {}) !== JSON.stringify(G.soluceDone || {});
+      G = d; render(); if (moved && tab === "soluce") goNext();
+    }
+  } catch { showErr(true); }
+}
+setInterval(poll, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+const last = ls.get("open", null);
+if (last) openGuide(last).then(() => { if (!G) showList(); }); else showList();
+</script>
+</body>
+</html>

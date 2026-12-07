@@ -1,0 +1,36 @@
+﻿CHASSEUR DE SUCCÈS 3.4
+Pour faire 100 % des succès Steam d'un jeu. Windows 10 ou 11, gratuit.
+
+AU PREMIER LANCEMENT
+- Choisis ton compte Steam (ceux de ce PC sont proposés) ou colle le lien de ton profil.
+- Ton profil Steam et ses « Détails de jeu » doivent être publics (l'appli t'explique comment si besoin).
+
+CE QUE ÇA FAIT
+- Tu tapes le nom d'un jeu > « ✨ Créer le guide » : le Chasseur lit les meilleurs guides de la communauté Steam
+  et d'autres sites, et assemble un guide en français :
+  · chaque succès expliqué, avec les captures des guides ;
+  · les succès ratables et conditionnels repérés (encart « Les ratables ») ;
+  · l'ordre de l'histoire (chapitres) quand un guide le donne ;
+  · une soluce pas à pas à cocher à la souris quand un guide fait une soluce par chapitres.
+  C'est fait sans IA, par mots-clés et traduction automatique : en cas de doute, les sources sont en bas du guide.
+- Clic sur le nom d'un succès > « 🔎 Chercher plus de détails » : d'autres pages et une vidéo pour ce succès.
+- Collectibles : vidéo guide YouTube lue dans l'appli, et « 📸 Photos des emplacements depuis la vidéo ».
+- « Ai-je oublié ou loupé quelque chose ? » relit tes succès Steam.
+- « 🎮 Mini-fenêtre en jeu » : petite fenêtre toujours visible (sur ton 2e écran si tu en as un),
+  qui t'avertit quand un succès se débloque.
+- « 📱 Sur mon téléphone » (en haut) : un QR code à scanner pour suivre tes guides et cocher la soluce
+  sur ton téléphone (même Wi-Fi, appli ouverte sur le PC). Ce que tu coches d'un côté se coche de l'autre.
+- Les blocs se plient (▾) et se déplacent (⠿ ou flèches) ; mode clair / sombre en haut à droite.
+
+BONUS STREAMERS
+- OBS : ajoute une source « Navigateur », coche « Fichier local » et choisis obs\succes-overlay.html
+  (taille 440 x 170). Elle affiche le compteur de succès et « Succès débloqué ! » quand la mini-fenêtre est ouverte.
+
+LES FICHIERS
+- Tes guides : dossier « guides » (un fichier par jeu). Une mise à jour les garde.
+- Tout reste sur ton PC. Le petit serveur s'arrête tout seul 10 minutes après la fermeture de la fenêtre.
+
+DÉSINSTALLER
+Paramètres Windows > Applications > « Chasseur de Succès » > Désinstaller,
+ou menu Démarrer > dossier « Chasseur de Succès » > « Désinstaller Chasseur de Succès »,
+ou relance l'installateur > « Désinstaller ». Tout ce dossier est supprimé (guides compris).

@@ -1,0 +1,96 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Succès Steam overlay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;900&display=swap">
+<style>
+/* OBS browser source (440x170, local file). Shows the achievement counter of the game being played while the
+   Chasseur de Succès mini window feeds it (serveur.ps1, /api/overlay-etat); pops a card on each unlock. Empty otherwise. */
+:root { --cream: #FFF9CC; --orange: #D67329; --brown: #4a2a12; }
+html, body { margin: 0; background: transparent; overflow: hidden; width: 440px; height: 170px }
+body { position: relative; font-family: Montserrat, "Segoe UI", sans-serif; color: var(--brown) }
+.card { position: absolute; inset: 8px; background: var(--cream); border: 4px solid var(--orange); border-radius: 24px;
+  box-shadow: 0 6px 0 #a4521a, 0 10px 24px #0006; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 4px; padding: 0 18px 0 12px;
+  transition: opacity .5s, transform .5s cubic-bezier(.3,1.6,.5,1) }
+.card.off { opacity: 0; transform: translateY(20px) scale(.9) }
+.ico { width: 84px; height: 84px; border-radius: 18px; background: var(--orange); display: grid; place-items: center; overflow: hidden; border: 3px solid #a4521a }
+.ico img { width: 100%; height: 100%; object-fit: cover; display: block }
+.ico span { font-size: 46px; line-height: 1 }
+.lbl { font: 900 15px/1 Montserrat, sans-serif; letter-spacing: .08em; color: var(--orange); text-transform: uppercase }
+.big { font: 900 44px/1.05 Montserrat, sans-serif; white-space: nowrap }
+.big small { font-size: 26px; opacity: .7 }
+.game { font: 700 15px/1.2 Montserrat, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 290px; opacity: .8 }
+.bar { height: 10px; border-radius: 5px; background: #f0dfa8; overflow: hidden; margin-top: 6px; border: 2px solid #e8b98a }
+.bar > div { height: 100%; background: var(--orange); transition: width 1s ease }
+.card.pop { animation: pop .7s cubic-bezier(.3,1.8,.5,1), glow 1.2s ease-in-out .7s 4 alternate }
+.card.pop .lbl { color: #c0392b }
+.card.pop .big { font-size: 24px; white-space: normal; line-height: 1.1 }
+@keyframes pop { from { transform: scale(.6) rotate(-4deg) } to { transform: none } }
+@keyframes glow { to { box-shadow: 0 6px 0 #a4521a, 0 0 34px #ffd36b } }
+</style></head><body>
+<div class="card off" id="card">
+  <div class="ico" id="ico"><span>🏆</span></div>
+  <div>
+    <div class="lbl" id="lbl">Succès</div>
+    <div class="big" id="big">0 / 0</div>
+    <div class="game" id="game"></div>
+    <div class="bar" id="barBox"><div id="bar" style="width:0"></div></div>
+  </div>
+</div>
+<script>
+const $ = (s) => document.getElementById(s);
+const PORTS = [8777, 8778, 8779, 8780, 8781, 8782, 8783, 8784, 8785, 8786];
+let port = null, state = null, shownAt = 0, popUntil = 0;
+const started = Date.now();
+
+async function fetchState() {
+  for (const p of port ? [port] : PORTS) {
+    try {
+      const r = await fetch(`http://localhost:${p}/api/overlay-etat`, { cache: "no-store" });
+      if (r.ok) { port = p; return await r.json(); }
+    } catch {}
+  }
+  port = null;
+  return null;
+}
+function showCounter(s) {
+  if (Date.now() < popUntil) return;
+  const c = $("card");
+  c.classList.remove("pop");
+  $("lbl").textContent = "Succès Steam";
+  $("big").innerHTML = "";
+  $("big").append(String(s.fait), Object.assign(document.createElement("small"), { textContent: " / " + s.total }));
+  $("game").textContent = s.jeu || "";
+  $("game").hidden = false; $("barBox").hidden = false;
+  $("bar").style.width = (100 * s.fait / s.total).toFixed(1) + "%";
+  $("ico").replaceChildren(Object.assign(document.createElement("span"), { textContent: s.fait === s.total ? "👑" : "🏆" }));
+}
+function pop(d, s) {
+  const c = $("card");
+  popUntil = Date.now() + 9000;
+  c.classList.remove("off", "pop"); void c.offsetWidth; c.classList.add("pop");
+  $("lbl").textContent = s.fait === s.total ? "100 % ! Dernier succès !" : "Succès débloqué !";
+  $("big").textContent = d.nom;
+  $("game").hidden = true; $("barBox").hidden = true;
+  const ico = $("ico");
+  if (d.icon && /^https:\/\//.test(d.icon)) { const i = new Image(); i.src = d.icon; i.onerror = () => ico.replaceChildren(Object.assign(document.createElement("span"), { textContent: "🏆" })); ico.replaceChildren(i); }
+  setTimeout(() => { popUntil = 0; if (state) showCounter(state); }, 9000);
+}
+async function tick() {
+  const s = await fetchState();
+  const live = s && s.total > 0 && Date.now() - (s.maj || 0) < 90e3;
+  $("card").classList.toggle("off", !live && Date.now() >= popUntil);
+  if (!live) { state = null; return; }
+  const d = s.dernier;
+  if (d && d.at && d.at > shownAt && d.at > started - 60e3) { shownAt = d.at; state = s; pop(d, s); return; }
+  if (d?.at > shownAt) shownAt = d.at;
+  state = s;
+  showCounter(s);
+}
+// test without a game: open with ?test → fake counter then a fake unlock
+if (location.search.includes("test")) {
+  state = { jeu: "Jeu de test", fait: 33, total: 50 };
+  $("card").classList.remove("off"); showCounter(state);
+  setTimeout(() => { state.fait = 34; pop({ nom: "Le plus long nom de succès possible pour voir", at: Date.now() }, state); }, 1500);
+} else { tick(); setInterval(tick, 3000); }
+</script>
+</body></html>
