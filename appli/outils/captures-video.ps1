@@ -1,5 +1,5 @@
 ﻿# Captures d'écran d'une vidéo YouTube aux secondes demandées (emplacements des collectibles).
-# Sans télécharger la vidéo : yt-dlp donne l'adresse du flux 720p, ffmpeg y lit une seule image par moment.
+# yt-dlp télécharge la vidéo (720p, gardée 1 jour), ffmpeg y lit une seule image par moment.
 # Usage : captures-video.ps1 -Video <id YouTube> -Temps "28,45,70" -Dossier <dossier de sortie>
 # -Verifier : only checks that yt-dlp and ffmpeg are installed (error if not).
 param([string]$Video, [string]$Temps, [string]$Dossier, [switch]$Verifier)
@@ -22,18 +22,22 @@ if ($Video -notmatch '^[\w-]{11}$') { throw 'id de vidéo invalide' }
 if ($yt -like "$bin\*" -and ((Get-Date) - (Get-Item $yt).LastWriteTime).TotalDays -gt 14) { try { & $yt -U 2>$null | Out-Null; (Get-Item $yt).LastWriteTime = Get-Date } catch {} }
 
 New-Item -ItemType Directory -Force $Dossier | Out-Null
-# the stream address stays valid a few hours: kept 1 h
-$flux = Join-Path $Dossier 'flux.txt'
-$url = $null
-if ((Test-Path $flux) -and ((Get-Date) - (Get-Item $flux).LastWriteTime).TotalMinutes -lt 60) { $url = (Get-Content $flux -Raw).Trim() }
-if (-not $url) {
-    $url = (& $yt -g --no-warnings --no-playlist -f 'bv*[height<=720][ext=mp4]/bv*[height<=720]/b[height<=720]/b' "https://www.youtube.com/watch?v=$Video" 2>$null | Select-Object -First 1)
-    if (-not $url) { throw 'YouTube ne donne pas la vidéo (yt-dlp à mettre à jour ?)' }
-    Set-Content $flux $url -Encoding ascii
+# YouTube now answers 403 when ffmpeg reads the yt-dlp -g stream address: the video is downloaded once
+# (720p max, video only) next to the frames, kept 1 day for the next requests, then deleted
+$parent = Split-Path $Dossier -Parent
+Get-ChildItem $parent -Filter 'video.*' -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { ((Get-Date) - $_.LastWriteTime).TotalHours -gt 24 } | Remove-Item -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $Dossier 'flux.txt') -ErrorAction SilentlyContinue
+$todo = @($Temps -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } | Where-Object { -not (Test-Path (Join-Path $Dossier "$_.jpg")) })
+$src = Get-ChildItem $Dossier -Filter 'video.*' -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -notin '.part', '.ytdl' } | Select-Object -First 1
+if ($todo.Count -and -not $src) {
+    & $yt --no-warnings --no-playlist -q --ffmpeg-location (Split-Path $ff) -f 'bv*[height<=720][ext=mp4]/bv*[height<=720]/b[height<=720]/b' -o (Join-Path $Dossier 'video.%(ext)s') "https://www.youtube.com/watch?v=$Video" 2>$null | Out-Null
+    $src = Get-ChildItem $Dossier -Filter 'video.*' -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -notin '.part', '.ytdl' } | Select-Object -First 1
+    if (-not $src) { throw 'YouTube ne donne pas la vidéo (yt-dlp à mettre à jour ?)' }
 }
 foreach ($t in ($Temps -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })) {
     $out = Join-Path $Dossier "$t.jpg"
     if (Test-Path $out) { "ok $t"; continue }
-    & $ff -hide_banner -loglevel error -ss $t -i $url -frames:v 1 -vf 'scale=960:-2' -q:v 4 -y $out 2>$null
+    & $ff -hide_banner -loglevel error -ss $t -i $src.FullName -frames:v 1 -vf 'scale=960:-2' -q:v 4 -y $out 2>$null
     if (Test-Path $out) { "ok $t" } else { "ko $t" }
 }

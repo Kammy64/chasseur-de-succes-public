@@ -4,7 +4,7 @@ Appli gratuite pour viser le 100 % des succès Steam : un guide par jeu (ratable
 mise à jour en direct avec tes succès Steam, mini-fenêtre en jeu et suivi sur téléphone.
 
 - **Site et téléchargement :** https://chasseurdesucces.fr
-- **Version :** 3.4
+- **Version :** 3.5
 
 ## Ce dépôt
 
@@ -12,6 +12,7 @@ mise à jour en direct avec tes succès Steam, mini-fenêtre en jeu et suivi sur
 |---|---|
 | `appli/` | L'appli publique telle qu'elle est distribuée (lancer `Chasseur de Succes.vbs` sous Windows). |
 | `sources/` | Le moteur qui assemble les guides sans IA (`moteur-public.js`) et le module « Sur mon téléphone ». |
+| `guides-ia/` | Guides préparés par une IA locale (sur le PC de l'auteur) à partir des guides de la communauté, à la demande des joueurs. Non vérifiés à la main. |
 
 Le programme du téléphone (`Chasseur-Telephone.exe`) n'est pas inclus en binaire : sa source est `sources/telephone/Telephone.cs`
 (compilée avec le compilateur C# de .NET Framework 4).

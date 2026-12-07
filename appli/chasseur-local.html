@@ -657,25 +657,64 @@ async function biblioIndex() {
   biblioAt = Date.now();
   return biblioIdx;
 }
-// shown on « no guide yet »: filled in only if the library has this game
+// guides made on request by the author's local AI (outils/ia-locale/usine.pyw), on the public GitHub repo: not checked by hand
+const BIBLIO_IA = "https://raw.githubusercontent.com/Kammy64/chasseur-de-succes-public/main/guides-ia";
+let iaIdx = null, iaAt = 0;
+async function iaIndex() {
+  if (iaIdx && Date.now() - iaAt < 10 * 60e3) return iaIdx;
+  const d = JSON.parse(await curl(`${BIBLIO_IA}/index.json?v=${Date.now()}`));
+  iaIdx = Array.isArray(d?.guides) ? d.guides : [];
+  iaAt = Date.now();
+  return iaIdx;
+}
+const demandesIA = () => { try { return JSON.parse(localStorage.getItem("chasseur:demandes-ia") || "{}"); } catch { return {}; } };
+// shown on « no guide yet »: the library's guide, else the AI's, else a button to ask the AI for one
 function biblioBox() {
   const box = h("div"), rec = G;
-  biblioIndex().then((l) => {
-    const e = l.find((x) => x.key === rec?.key);
-    if (!e || G !== rec || !box.isConnected) return;
-    const quoi = [`par ${e.par || "un joueur"}`, e.expliques < e.nb ? `${e.expliques}/${e.nb} succès expliqués` : `${e.nb} succès`, e.ratables ? `${e.ratables} ratable${e.ratables > 1 ? "s signalés" : " signalé"}` : null,
-      e.soluce ? "soluce pas à pas" : null, e.le ? "le " + new Date(e.le).toLocaleDateString("fr-FR") : null].filter(Boolean).join(" · ");
-    box.replaceChildren(h("div", { class: "banner info" },
+  const quoi = (e) => [`par ${e.par || "un joueur"}`, e.expliques < e.nb ? `${e.expliques}/${e.nb} succès expliqués` : `${e.nb} succès`, e.ratables ? `${e.ratables} ratable${e.ratables > 1 ? "s signalés" : " signalé"}` : null,
+    e.soluce ? "soluce pas à pas" : null, e.le ? "le " + new Date(e.le).toLocaleDateString("fr-FR") : null].filter(Boolean).join(" · ");
+  (async () => {
+    const e = (await biblioIndex().catch(() => [])).find((x) => x.key === rec?.key);
+    const ia = e ? null : (await iaIndex().catch(() => [])).find((x) => x.key === rec?.key);
+    if (G !== rec || !box.isConnected) return;
+    if (e) return box.replaceChildren(h("div", { class: "banner info" },
       h("strong", { text: "📚 Un guide existe déjà pour ce jeu dans la bibliothèque" }),
-      h("span", { text: quoi + ". Pas besoin de le refaire : il s'importe tout de suite." }),
+      h("span", { text: quoi(e) + ". Pas besoin de le refaire : il s'importe tout de suite." }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(e, ev.currentTarget) }, "📥 Utiliser ce guide"))));
-  }).catch((e) => console.warn("bibliothèque", e));
+    if (ia) return box.replaceChildren(h("div", { class: "banner info" },
+      h("strong", { text: "🤖 Un guide préparé par IA existe pour ce jeu" }),
+      h("span", { text: quoi(ia) + ". Fait par une IA à partir des guides de la communauté, sans relecture humaine : il peut contenir des erreurs." }),
+      h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser ce guide"))));
+    if (!rec?.appid) return;
+    const le = demandesIA()[rec.key];
+    box.replaceChildren(h("div", { class: "banner" },
+      h("strong", { text: "🤖 Guide préparé par IA" }),
+      h("span", { text: le ? `Demandé le ${new Date(le).toLocaleDateString("fr-FR")}. Il apparaîtra ici quand il sera prêt (souvent dans la journée, pas pendant les lives de l'auteur). En attendant, génère le guide sans IA.`
+        : "Pas encore de guide tout fait pour ce jeu. Tu peux en demander un : une IA le prépare à partir des guides de la communauté, puis il apparaît ici. Ça n'envoie que le nom du jeu." }),
+      le ? null : h("div", { class: "row" }, h("button", { type: "button", onclick: (ev) => demanderIA(rec, ev.currentTarget) }, "🤖 Demander un guide préparé par IA"))));
+  })().catch((err) => console.warn("bibliothèque", err));
   return box;
 }
-async function biblioImport(e, btn) {
+// only the game's name and number go out (Netlify form of the website), nothing about the player
+async function demanderIA(rec, btn) {
+  btn.disabled = true; btn.textContent = "Envoi…";
+  try {
+    if (!(desk?.fs && full)) throw new Error("clique d'abord sur « Connecter Steam »");
+    const code = await run("curl.exe", ["-s", "-o", "NUL", "-w", "%{http_code}", "-F", "form-name=demande-guide", "-F", "jeu=" + String(rec.name || "").slice(0, 80), "-F", "appid=" + rec.appid, BIBLIO + "/"]);
+    if (!/^[23]/.test(code.trim())) throw new Error("le site a répondu " + code);
+    const d = demandesIA(); d[rec.key] = Date.now();
+    try { localStorage.setItem("chasseur:demandes-ia", JSON.stringify(d)); } catch {}
+    btn.textContent = "✓ Demande envoyée";
+    notify(`Demande envoyée pour ${rec.name} : le guide apparaîtra ici quand il sera prêt.`);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "🤖 Demander un guide préparé par IA";
+    showError("Demande impossible : " + (e.message || e));
+  }
+}
+async function biblioImport(e, btn, base = BIBLIO + "/guides") {
   if (btn) { btn.disabled = true; btn.textContent = "Téléchargement…"; }
   try {
-    await importData(JSON.parse(await curl(`${BIBLIO}/guides/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`)));
+    await importData(JSON.parse(await curl(`${base}/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`)));
   } catch (err) {
     showError("Bibliothèque injoignable : " + (err.message || err) + ". Réessaie, ou génère le guide toi-même.");
     if (btn?.isConnected) { btn.disabled = false; btn.textContent = "📥 Utiliser ce guide"; }
@@ -2880,8 +2919,25 @@ async function construireGuide(rec, onEtape = () => {}) {
       medias: !b ? [] : b.f.lignes.flatMap((l) => l.m).slice(0, 3),
       src: b ? b.s.url : null,
       _pos: b ? { url: b.s.url, i: b.f.i } : null,
+      _tous: tous,
     };
   });
+
+  // optional AI help (aideIA, absent by default): rewrites each explanation in French from every passage found and judges
+  // whether it can be missed. Any failure or odd answer keeps the engine's own text.
+  if (typeof aideIA === "function") {
+    let n = 0;
+    for (const s of succes) {
+      onEtape(`Relecture des succès… ${++n}/${succes.length}`);
+      if (!s._tous || s.bug) continue;
+      const a = achs.find((x) => x.api === s.api);
+      const r = await aideIA({ nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000) }).catch(() => null);
+      if (!r || typeof r.explication !== "string" || r.explication.trim().length < 20) continue;
+      const txt = (v) => (typeof v === "string" ? couper(v.trim(), 240) : "");
+      Object.assign(s, { comment: couper(r.explication.trim(), 700), ratable: r.ratable === true, piege: r.ratable === true ? txt(r.piege) : "", rattrapage: r.ratable === true ? txt(r.rattrapage) : "", _ia: true });
+    }
+  }
+  for (const s of succes) delete s._tous;
 
   const jeux = jeuxCollection(achs, sources, `${jeuEn} ${rec.name}`);
   const jeuDe = new Map(); (jeux || []).forEach((j, k) => j.apis.forEach((a) => jeuDe.set(a, k)));
@@ -2946,14 +3002,14 @@ async function construireGuide(rec, onEtape = () => {}) {
 
   // French
   onEtape("Traduction en français…");
-  const textes = [...succes.flatMap((s) => [s.comment, s.piege, s.rattrapage]), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
+  const textes = [...succes.flatMap((s) => (s._ia ? [] : [s.comment, s.piege, s.rattrapage])), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
     ...(soluce ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
   const fr = await traduire(textes, (a, b) => onEtape(`Traduction en français… ${a}/${b}`));
   for (const s of succes) {
-    s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage);
+    if (!s._ia) { s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage); }
     if (s.bug) s.piege = "Succès bugué : " + s.piege;
     if (s._dedie) s.rattrapage = `Un guide Steam explique comment l'obtenir quand même (« ${s._dedie} ») : clique sur le nom du succès → 🔎 pour le détail.`;
-    delete s._pos; delete s._dedie;
+    delete s._pos; delete s._dedie; delete s._ia;
   }
   const avecLieu = (x) => { x.nom = (x.dejaFr ? x.nom : fr(x.nom)) + (x.lieu ? " : " + x.lieu : ""); delete x.lieu; delete x.dejaFr; };
   for (const e of etapes) { if (e.jeu) delete e.jeu; else avecLieu(e); }   // a game's title stays as it is

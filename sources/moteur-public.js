@@ -716,8 +716,25 @@ async function construireGuide(rec, onEtape = () => {}) {
       medias: !b ? [] : b.f.lignes.flatMap((l) => l.m).slice(0, 3),
       src: b ? b.s.url : null,
       _pos: b ? { url: b.s.url, i: b.f.i } : null,
+      _tous: tous,
     };
   });
+
+  // optional AI help (aideIA, absent by default): rewrites each explanation in French from every passage found and judges
+  // whether it can be missed. Any failure or odd answer keeps the engine's own text.
+  if (typeof aideIA === "function") {
+    let n = 0;
+    for (const s of succes) {
+      onEtape(`Relecture des succès… ${++n}/${succes.length}`);
+      if (!s._tous || s.bug) continue;
+      const a = achs.find((x) => x.api === s.api);
+      const r = await aideIA({ nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000) }).catch(() => null);
+      if (!r || typeof r.explication !== "string" || r.explication.trim().length < 20) continue;
+      const txt = (v) => (typeof v === "string" ? couper(v.trim(), 240) : "");
+      Object.assign(s, { comment: couper(r.explication.trim(), 700), ratable: r.ratable === true, piege: r.ratable === true ? txt(r.piege) : "", rattrapage: r.ratable === true ? txt(r.rattrapage) : "", _ia: true });
+    }
+  }
+  for (const s of succes) delete s._tous;
 
   const jeux = jeuxCollection(achs, sources, `${jeuEn} ${rec.name}`);
   const jeuDe = new Map(); (jeux || []).forEach((j, k) => j.apis.forEach((a) => jeuDe.set(a, k)));
@@ -782,14 +799,14 @@ async function construireGuide(rec, onEtape = () => {}) {
 
   // French
   onEtape("Traduction en français…");
-  const textes = [...succes.flatMap((s) => [s.comment, s.piege, s.rattrapage]), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
+  const textes = [...succes.flatMap((s) => (s._ia ? [] : [s.comment, s.piege, s.rattrapage])), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
     ...(soluce ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
   const fr = await traduire(textes, (a, b) => onEtape(`Traduction en français… ${a}/${b}`));
   for (const s of succes) {
-    s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage);
+    if (!s._ia) { s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage); }
     if (s.bug) s.piege = "Succès bugué : " + s.piege;
     if (s._dedie) s.rattrapage = `Un guide Steam explique comment l'obtenir quand même (« ${s._dedie} ») : clique sur le nom du succès → 🔎 pour le détail.`;
-    delete s._pos; delete s._dedie;
+    delete s._pos; delete s._dedie; delete s._ia;
   }
   const avecLieu = (x) => { x.nom = (x.dejaFr ? x.nom : fr(x.nom)) + (x.lieu ? " : " + x.lieu : ""); delete x.lieu; delete x.dejaFr; };
   for (const e of etapes) { if (e.jeu) delete e.jeu; else avecLieu(e); }   // a game's title stays as it is
