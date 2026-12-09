@@ -722,13 +722,15 @@ async function construireGuide(rec, onEtape = () => {}) {
 
   // optional AI help (aideIA, absent by default): rewrites each explanation in French from every passage found and judges
   // whether it can be missed. Any failure or odd answer keeps the engine's own text.
-  if (typeof aideIA === "function") {
+  // aideIALot (optional, Claude): the same fiches asked all at once, Map api → fiche
+  if (typeof aideIA === "function" || typeof aideIALot === "function") {
+    const demande = (s) => { const a = achs.find((x) => x.api === s.api); return { api: s.api, nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000) }; };
+    const lot = typeof aideIALot === "function" ? await aideIALot(succes.filter((s) => s._tous && !s.bug).map(demande), onEtape).catch(() => new Map()) : null;
     let n = 0;
     for (const s of succes) {
-      onEtape(`Relecture des succès… ${++n}/${succes.length}`);
+      if (!lot) onEtape(`Relecture des succès… ${++n}/${succes.length}`);
       if (!s._tous || s.bug) continue;
-      const a = achs.find((x) => x.api === s.api);
-      const r = await aideIA({ nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000) }).catch(() => null);
+      const r = lot ? lot.get(s.api) : await aideIA(demande(s)).catch(() => null);
       if (!r || typeof r.explication !== "string" || r.explication.trim().length < 20) continue;
       const txt = (v) => (typeof v === "string" ? couper(v.trim(), 240) : "");
       Object.assign(s, { comment: couper(r.explication.trim(), 700), ratable: r.ratable === true, piege: r.ratable === true ? txt(r.piege) : "", rattrapage: r.ratable === true ? txt(r.rattrapage) : "", _ia: true });

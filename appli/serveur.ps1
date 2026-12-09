@@ -269,7 +269,11 @@ function Handle($ctx) {
         $html = [IO.File]::ReadAllText((Join-Path $Root 'chasseur-mini.html'), $Utf8).Replace('__CHASSEUR_TOKEN__', $Token)
         Send-Text $ctx 200 $html 'text/html; charset=utf-8'; return
     }
-    # OBS overlay (local file page): only the counter, readable without the token
+    # OBS overlay page served from here: OBS's Chromium blocks a local file page from fetching localhost
+    if ($path -eq '/obs') {
+        Send-Text $ctx 200 ([IO.File]::ReadAllText((Join-Path $Root 'obs\succes-overlay.html'), $Utf8)) 'text/html; charset=utf-8'; return
+    }
+    # OBS overlay: only the counter, readable without the token
     if ($path -eq '/api/overlay-etat') {
         $ctx.Response.Headers['Access-Control-Allow-Origin'] = '*'
         Send-Text $ctx 200 $script:Overlay 'application/json; charset=utf-8'; return
@@ -437,6 +441,19 @@ function Handle($ctx) {
             $file = New-Object Net.Http.ByteArrayContent(, $Utf8.GetBytes([string]$d.contenu))
             $file.Headers.ContentType = 'application/json'
             $form.Add($file, 'fichier', [string]$d.fichier)
+            $r = $http.PostAsync('https://chasseur-de-succes.netlify.app/', $form).GetAwaiter().GetResult()
+            if ($r.IsSuccessStatusCode) { Send-Text $ctx 200 'ok' } else { Send-Text $ctx 502 "le site a répondu $([int]$r.StatusCode)" }
+        }
+        '/api/demander-guide' {
+            # « Demander un guide préparé par Kammy »: only the game's name and appid go to the website's form
+            if ($req.HttpMethod -ne 'POST') { Send-Text $ctx 405 'POST seulement'; return }
+            $d = (New-Object IO.StreamReader($req.InputStream, $Utf8)).ReadToEnd() | ConvertFrom-Json
+            if ([string]$d.appid -notmatch '^\d{1,10}$') { Send-Text $ctx 400 'jeu refusé'; return }
+            $jeu = [string]$d.jeu; if ($jeu.Length -gt 80) { $jeu = $jeu.Substring(0, 80) }
+            $form = New-Object Net.Http.MultipartFormDataContent
+            $form.Add((New-Object Net.Http.StringContent('demande-guide', $Utf8)), 'form-name')
+            $form.Add((New-Object Net.Http.StringContent($jeu, $Utf8)), 'jeu')
+            $form.Add((New-Object Net.Http.StringContent([string]$d.appid, $Utf8)), 'appid')
             $r = $http.PostAsync('https://chasseur-de-succes.netlify.app/', $form).GetAwaiter().GetResult()
             if ($r.IsSuccessStatusCode) { Send-Text $ctx 200 'ok' } else { Send-Text $ctx 502 "le site a répondu $([int]$r.StatusCode)" }
         }

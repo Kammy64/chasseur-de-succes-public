@@ -4,7 +4,7 @@ Appli gratuite pour viser le 100 % des succès Steam : un guide par jeu (ratable
 mise à jour en direct avec tes succès Steam, mini-fenêtre en jeu et suivi sur téléphone.
 
 - **Site et téléchargement :** https://chasseurdesucces.fr
-- **Version :** 3.5 · **télécharger l'appli :** [dernière version](https://github.com/Kammy64/chasseur-de-succes-public/releases/latest) (installateur Windows ou zip)
+- **Version :** 3.6 · **télécharger l'appli :** [dernière version](https://github.com/Kammy64/chasseur-de-succes-public/releases/latest) (installateur Windows ou zip)
 
 ## Ce dépôt
 
