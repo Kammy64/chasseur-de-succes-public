@@ -622,6 +622,71 @@ function planCollection(jeux, achs, succes) {
     pourquoi: `Collection de ${jeux.length} jeux (${jeux.map((j) => j.nom).join(", ")}) : chaque jeu a ses propres parties, estimées d'après ses succès (difficulté, défis, New Game +, fins).` };
 }
 
+// The AI writes the walkthrough from the text of the best guide(s) (parts of ~16 000 characters, cut at headings), in French,
+// with the achievements where they unlock; achievements it didn't place go in a last chapter. null = keep the engine's.
+async function soluceParIA(sources, notes, achs, succes, onEtape) {
+  const walk = /walkthrough|step.?by.?step|soluce|roadmap|100 ?%|complete guide|pas à pas/i;
+  const score = (s) => notes.find((n) => n.s === s)?.score || 0;
+  const texte = (s) => s.lignes.map((l) => (l.h ? "#".repeat(Math.min(l.h, 3)) + " " : "") + l.t).join("\n");
+  const tri = sources.filter((s) => s.lignes?.length).sort((a, b) => (walk.test(b.titre) - walk.test(a.titre)) || score(b) - score(a));
+  let txt = "", source = null;
+  for (const s of tri) {
+    const t = texte(s);
+    if (t.length < 1500) continue;
+    txt += (txt ? "\n\n" : "") + `##### Guide : ${s.titre}\n` + t;
+    source ||= s;
+    if (txt.length > 6000) break;
+  }
+  if (!source) return null;
+  const parts = []; let cur = "";
+  for (const l of txt.slice(0, 80000).split("\n")) {
+    if ((cur.length > 16000 && /^#/.test(l)) || cur.length > 22000) { parts.push(cur); cur = ""; }
+    cur += l + "\n";
+  }
+  if (cur.trim()) parts.push(cur);
+  const liste = achs.map((a) => ({ api: a.api, nom: a.nom, nomEn: a.nomEn, desc: a.descEn || a.desc }));
+  const res = await aideSoluce(parts, liste, (k, n) => onEtape(`Soluce pas à pas écrite par l'IA… partie ${k}/${n}`));
+  const parApi = new Map(succes.map((s) => [s.api, s]));
+  const parNom = new Map(achs.flatMap((a) => a.noms.map((n) => [norm(n), a.api])));
+  const KS = new Set(["log", "item", "choice", "ach", "warn"]);
+  const str = (v, n) => (typeof v === "string" ? couper(v.trim(), n) : "");
+  const chapitres = [], avant = [], places = new Set();
+  for (const r of res) {
+    if (!r || !Array.isArray(r.chapitres)) continue;
+    for (const a of Array.isArray(r.avant) ? r.avant : []) if (str(a, 300) && avant.length < 8) avant.push(str(a, 300));
+    for (const c of r.chapitres) {
+      const nom = str(c?.nom, 90);
+      const et = [];
+      for (const e of Array.isArray(c?.etapes) ? c.etapes : []) {
+        let k = KS.has(e?.k) ? e.k : "log";
+        const d = str(e?.d, 500), n = str(e?.nom, 90);
+        let api = parApi.has(e?.api) ? e.api : parNom.get(norm(n)) || null;
+        // the model often files an achievement as an item or a choice: a step named after one is that achievement
+        if (api && !places.has(api)) k = "ach";
+        if (k === "ach" && (!api || places.has(api))) { if (!d) continue; k = "log"; api = null; }
+        if (!d && !n) continue;
+        if (api && k === "ach") places.add(api);
+        const s = api ? parApi.get(api) : null;
+        et.push({ k, nom: n, d: d || (s ? couper(s.comment || "", 400) : ""), r: k === "warn" || !!(k === "ach" && s?.ratable), medias: [], ...(k === "ach" ? { api } : {}) });
+      }
+      if (!et.length) continue;
+      const prev = chapitres[chapitres.length - 1];
+      if (prev && norm(prev.nom) === norm(nom)) prev.etapes.push(...et); else chapitres.push({ nom: nom || "Suite", resume: "", etapes: et });
+    }
+  }
+  if (chapitres.reduce((n, c) => n + c.etapes.length, 0) < 5) return null;
+  const reste = succes.filter((s) => !places.has(s.api));
+  if (reste.length) chapitres.push({ nom: "Autres succès (à faire quand tu veux)", resume: "", etapes: reste.map((s) => ({ k: "ach", nom: s.nom, api: s.api, _s: s })) });
+  const etapes = chapitres.map((c, i) => ({ id: "e" + (i + 1), nom: c.nom, dejaFr: true }));
+  for (const s of succes) s.etape = null;
+  chapitres.forEach((c, i) => { for (const e of c.etapes) if (e.k === "ach" && parApi.has(e.api) && !parApi.get(e.api).etape) parApi.get(e.api).etape = "e" + (i + 1); });
+  for (const c of chapitres) {
+    const n = (k) => c.etapes.filter((e) => e.k === k).length;
+    c.resume = [n("item") && `${n("item")} objet${n("item") > 1 ? "s" : ""}`, n("choice") && `${n("choice")} choix`, n("ach") && `${n("ach")} succès`, n("warn") && `${n("warn")} point${n("warn") > 1 ? "s" : ""} de non-retour`].filter(Boolean).join(" · ");
+  }
+  return { soluce: { avant, doutes: [], chapitres, source: source.url, sourceTitre: source.titre, ia: true }, etapes };
+}
+
 async function construireGuide(rec, onEtape = () => {}) {
   const list = rec.steamList || [];
   if (!list.length) throw new Error("liste des succès Steam vide");
@@ -776,6 +841,13 @@ async function construireGuide(rec, onEtape = () => {}) {
     }
     soluce.source = best.s.url; soluce.sourceTitre = best.s.titre;
   }
+  // optional AI walkthrough (aideSoluce: the AI factory only): the AI writes the step-by-step in French from the best
+  // guide's text. Kept: PowerPyx's chapter-by-chapter walkthrough (better than what fits in the AI's memory).
+  let soluceIA = false;
+  if (typeof aideSoluce === "function" && !/^PowerPyx : soluce/.test(best?.s.titre || "")) {
+    const r = await soluceParIA(sources, notes, achs, succes, onEtape).catch((e) => { console.warn("soluce IA", e); return null; });
+    if (r) { soluce = r.soluce; etapes = r.etapes; soluceIA = true; }
+  }
   // a collection: one step per game (its achievements under it), the runs counted game by game
   if (jeux) {
     const de = jeuDe;
@@ -802,7 +874,7 @@ async function construireGuide(rec, onEtape = () => {}) {
   // French
   onEtape("Traduction en français…");
   const textes = [...succes.flatMap((s) => (s._ia ? [] : [s.comment, s.piege, s.rattrapage])), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
-    ...(soluce ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
+    ...(soluce && !soluceIA ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
   const fr = await traduire(textes, (a, b) => onEtape(`Traduction en français… ${a}/${b}`));
   for (const s of succes) {
     if (!s._ia) { s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage); }
@@ -812,7 +884,7 @@ async function construireGuide(rec, onEtape = () => {}) {
   }
   const avecLieu = (x) => { x.nom = (x.dejaFr ? x.nom : fr(x.nom)) + (x.lieu ? " : " + x.lieu : ""); delete x.lieu; delete x.dejaFr; };
   for (const e of etapes) { if (e.jeu) delete e.jeu; else avecLieu(e); }   // a game's title stays as it is
-  if (soluce) for (const c of soluce.chapitres) {
+  if (soluce && !soluceIA) for (const c of soluce.chapitres) {
     avecLieu(c);
     if (c.sous) c.nom += " · " + fr(c.sous);
     if (c.sousFr) c.nom += " · " + c.sousFr;

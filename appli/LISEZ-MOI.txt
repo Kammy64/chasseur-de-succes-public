@@ -1,4 +1,4 @@
-﻿CHASSEUR DE SUCCÈS 3.6
+﻿CHASSEUR DE SUCCÈS 3.7
 Pour faire 100 % des succès Steam d'un jeu. Windows 10 ou 11, gratuit.
 
 AU PREMIER LANCEMENT
@@ -23,8 +23,9 @@ CE QUE ÇA FAIT
 - Les blocs se plient (▾) et se déplacent (⠿ ou flèches) ; mode clair / sombre en haut à droite.
 
 BONUS STREAMERS
-- OBS : ajoute une source « Navigateur », coche « Fichier local » et choisis obs\succes-overlay.html
-  (taille 440 x 170). Elle affiche le compteur de succès et « Succès débloqué ! » quand la mini-fenêtre est ouverte.
+- OBS : accueil → « 📺 Source OBS » : règle les couleurs et la taille, copie le lien et colle-le dans une
+  source « Navigateur » d'OBS. Elle affiche le compteur de succès et « Succès débloqué ! » quand tu joues
+  au jeu dont le guide est ouvert (ou avec la mini-fenêtre).
 
 LES FICHIERS
 - Tes guides : dossier « guides » (un fichier par jeu). Une mise à jour les garde.

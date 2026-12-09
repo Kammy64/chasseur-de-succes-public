@@ -77,6 +77,21 @@ form.search input { flex: 1 1 240px; min-width: 0; padding: 11px 14px; border: 1
 .toolbar a.btnlink:hover { border-color: var(--gold) }
 .cle { margin: 4px 0 8px; font-size: .92rem }
 .cle summary { cursor: pointer; width: fit-content }
+.reglages { display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: flex-start }
+.reglages > details { flex: 0 1 auto; max-width: 100% }
+.reglages > details[open] { flex: 1 1 100% }
+.obs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 18px; margin: 10px 0 }
+.obs-grid label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.obs-grid input[type=color] { width: 44px; height: 30px; padding: 2px; min-width: 0; border-radius: 6px; cursor: pointer }
+.obs-grid input[type=range] { flex: 1; min-width: 110px; padding: 0 }
+.obs-grid input[type=text] { min-width: 0; flex: 1 }
+.obs-grid input[type=checkbox] { width: 18px; height: 18px; min-width: 0 }
+.obs-grid select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit }
+.obs-lien { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.obs-lien input { flex: 1; min-width: 260px; font-family: ui-monospace, Consolas, monospace; font-size: .85rem }
+.obs-apercu { border-radius: 10px; padding: 12px; overflow: auto; margin-top: 8px;
+  background: repeating-conic-gradient(#3a3f47 0 25%, #2c3037 0 50%) 0 0 / 20px 20px }
+.obs-apercu iframe { border: 0; display: block; background: transparent }
 .cle ol { margin: 4px 0 8px; padding-left: 20px }
 .cle input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; min-width: 260px; max-width: 100% }
 .toolbar select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); max-width: 100% }
@@ -318,12 +333,18 @@ button.lnk:hover { text-decoration: underline }
     <div class="saved" id="savedList"><span class="muted">Aucun guide pour l'instant. Tape le nom d'un jeu au-dessus.</span></div>
     <div class="toolbar"><button type="button" id="addCatBtn" title="Ajoute une ligne : donne-lui un nom puis glisse des jeux dedans">➕ Ajouter une catégorie</button></div>
     <div class="toolbar"><button type="button" id="importBtn">📥 Importer un guide</button><input type="file" id="importFile" accept=".chasseur,.json" hidden><span class="log">un guide partagé par quelqu'un (fichier .chasseur)</span><a class="btnlink" href="https://chasseur-de-succes.netlify.app/#bibliotheque" target="_blank" rel="noopener">📚 Bibliothèque en ligne ↗</a></div>
+    <div class="reglages">
     <details class="cle" id="cleBox">
       <summary>🔑 Clé API Steam <span class="muted" id="cleEtat">(facultatif)</span></summary>
       <p class="muted">Pour les jeux classés adultes (Kingdom Come, The Last of Us…), Steam cache la liste des guides de la communauté aux visiteurs non connectés. Avec ta clé API Steam, gratuite, le Chasseur les retrouve. Elle reste sur ce PC et ne sert qu'à interroger Steam.</p>
       <ol class="muted"><li>Ouvre <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener">steamcommunity.com/dev/apikey</a> (connecté à Steam).</li><li>Nom de domaine : <code>localhost</code>, accepte les conditions, « Enregistrer ».</li><li>Copie la clé (32 caractères) et colle-la ici.</li></ol>
       <form class="row" id="cleForm"><input id="cleInput" type="password" autocomplete="off" placeholder="Colle ta clé ici" aria-label="Clé API Steam" maxlength="40"><button class="primary" type="submit">Enregistrer</button><button type="button" id="cleSuppr">Retirer la clé</button></form>
     </details>
+    <details class="cle" id="obsBox" hidden>
+      <summary>📺 Source OBS <span class="muted">(pour les streamers)</span></summary>
+      <div id="obsCorps"></div>
+    </details>
+    </div>
     <div class="muted" style="font-size:.9rem">Tape le nom d'un jeu : le Chasseur lit les guides de la communauté Steam et d'autres sites, et en fait un guide en français. Chaque guide classe les succès par étape de l'histoire, signale les <span class="pill p-rat">ratables</span> et les <span class="pill p-cond">conditionnels</span> avant que tu passes le point de non-retour. Le bouton « Ai-je oublié ou loupé quelque chose ? » relit Steam et te dit où tu en es.</div>
   </section>
 
@@ -613,13 +634,14 @@ async function importGuide(f) {
   try { d = JSON.parse(await f.text()); } catch { showError("Ce fichier n'est pas un guide du Chasseur de Succès."); return; }
   await importData(d);
 }
-async function importData(d) {
+async function importData(d, remplacer = false) {
   if (!d || typeof d !== "object" || !/^(a\d{1,10}|n-[a-z0-9-]{1,70})$/.test(String(d.key)) || !Array.isArray(d.guide?.succes)) { showError("Ce fichier n'est pas un guide du Chasseur de Succès."); return; }
-  const by = d.partage?.par ? ` (partagé par ${d.partage.par})` : "";
-  const neuf = { ...sansPerso(d), importe: { par: d.partage?.par || "", le: Date.now() } };
+  const par = d.ia ? "Kammy" : d.partage?.par || "";
+  const by = par ? ` (${d.ia ? "envoyé" : "partagé"} par ${par})` : "";
+  const neuf = { ...sansPerso(d), importe: { par, le: Date.now() } };
   delete neuf.chasseur;
   const old = await loadRec(neuf.key);
-  if (old?.guide && !confirm(`Tu as déjà un guide pour ${old.name}. Le remplacer par celui-ci${by} ?\n(tes cases cochées de la soluce et des collectibles repartent de zéro)`)) return;
+  if (old?.guide && !remplacer && !confirm(`Tu as déjà un guide pour ${old.name}. Le remplacer par celui-ci${by} ?\n(tes cases cochées de la soluce et des collectibles repartent de zéro)`)) return;
   // your own progress and settings stay
   const rec = { ...neuf };
   if (old) for (const k of ["steamList", "steamSync", "progress", "manual", "step", "run", "hideDone"]) if (old[k] !== undefined) rec[k] = old[k];
@@ -646,6 +668,96 @@ $("#cleForm").onsubmit = async (e) => {
   afficherCle();
 };
 $("#cleSuppr").onclick = async () => { try { await ecrireCleSteam(""); } catch {} afficherCle(); };
+
+/* ---------- OBS source (local/public: serveur.ps1 serves /obs) ---------- */
+// The local builder turns this on. The page on the running game's guide feeds the overlay itself (no mini window needed).
+const OBS_LOCAL = true;
+const OBS_DEF = { fond: "FFF9CC", accent: "D67329", texte: "4A2A12", taille: 100, arrondi: 24, titre: "Succès Steam", jeu: 1, barre: 1, annonce: 1, duree: 9, compte: "nombre" };
+let obsDernier = null;
+function obsOpts() {
+  try { return { ...OBS_DEF, ...JSON.parse(localStorage.getItem("chasseur:obs") || "{}") }; } catch { return { ...OBS_DEF }; }
+}
+function obsUrl(o, extra) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (k in OBS_DEF && String(v) !== String(OBS_DEF[k])) q.set(k, v);
+  if (extra) q.set(extra, "1");
+  const t = q.toString();
+  return location.origin + "/obs" + (t ? "?" + t : "");
+}
+function initObs() {
+  $("#obsBox").hidden = false;
+  let o = obsOpts(), attente = null;
+  const lien = h("input", { type: "text", readonly: true, "aria-label": "Lien de la source OBS", onfocus: (e) => e.target.select() });
+  const taille = h("span", { class: "muted" });
+  const frame = h("iframe", { title: "Aperçu de la source OBS" });
+  const maj = (apercu = true) => {
+    try { localStorage.setItem("chasseur:obs", JSON.stringify(o)); } catch {}
+    lien.value = obsUrl(o);
+    const z = o.taille / 100, w = Math.round(440 * z), hh = Math.round(170 * z);
+    taille.textContent = `Largeur ${w} · Hauteur ${hh}`;
+    frame.width = w; frame.height = hh;
+    if (apercu) { clearTimeout(attente); attente = setTimeout(() => { frame.src = obsUrl(o, "apercu"); }, 250); }
+  };
+  const champ = (k, el, lire = (e) => e.target.value) => { el.addEventListener("input", (e) => { o[k] = lire(e); maj(); }); return el; };
+  const couleur = (k, nom) => h("label", {}, champ(k, h("input", { type: "color", value: "#" + o[k] }), (e) => e.target.value.slice(1).toUpperCase()), nom);
+  const coche = (k, nom) => h("label", {}, champ(k, h("input", { type: "checkbox", checked: !!+o[k] }), (e) => e.target.checked ? 1 : 0), nom);
+  const curseur = (k, nom, min, max, pas, unite) => {
+    const val = h("span", { class: "muted", text: o[k] + unite });
+    return h("label", {}, nom, champ(k, h("input", { type: "range", min, max, step: pas, value: o[k] }), (e) => { val.textContent = e.target.value + unite; return +e.target.value; }), val);
+  };
+  const compte = champ("compte", h("select", { "aria-label": "Compteur" }, h("option", { value: "nombre", text: "12 / 64" }), h("option", { value: "pct", text: "19 %" })));
+  compte.value = o.compte;
+  $("#obsCorps").replaceChildren(
+    h("p", { class: "muted", text: "Affiche ton compteur de succès dans ton stream, et une annonce à chaque succès débloqué. Ça marche quand tu joues à un jeu dont le guide est ouvert ici (ou avec la mini-fenêtre)." }),
+    h("div", { class: "obs-lien" }, lien,
+      h("button", { type: "button", class: "primary", onclick: async (e) => { const b = e.currentTarget;
+        try { await navigator.clipboard.writeText(lien.value); } catch { lien.select(); document.execCommand("copy"); }
+        b.textContent = "✓ Copié"; setTimeout(() => { b.textContent = "Copier le lien"; }, 1500);
+      } }, "Copier le lien")),
+    h("ol", { class: "muted" },
+      h("li", { text: "Dans OBS : Sources → ＋ → « Navigateur » → donne-lui un nom → OK." }),
+      h("li", { text: "Colle le lien dans « URL » (laisse « Fichier local » décoché)." }),
+      h("li", {}, "Mets ", taille, " (comme ici), puis OK."),
+      h("li", { text: "Ouvre le Chasseur avant OBS. Sinon : clic droit sur la source → « Actualiser »." }),
+      h("li", { text: "Tu changes un réglage ? Recopie le lien dans la source." })),
+    h("div", { class: "obs-grid" },
+      couleur("fond", "Fond"), couleur("accent", "Couleur principale"), couleur("texte", "Texte"),
+      curseur("taille", "Taille", 50, 200, 10, " %"), curseur("arrondi", "Coins arrondis", 0, 50, 2, " px"),
+      h("label", {}, "Titre", champ("titre", h("input", { type: "text", maxlength: 30, value: o.titre }), (e) => e.target.value.trim() || OBS_DEF.titre)),
+      h("label", {}, "Compteur", compte),
+      coche("jeu", "Nom du jeu"), coche("barre", "Barre de progression"), coche("annonce", "Annonce « Succès débloqué ! »"),
+      curseur("duree", "Durée de l'annonce", 3, 20, 1, " s")),
+    h("div", { class: "row" },
+      h("button", { type: "button", onclick: () => { frame.src = obsUrl(o, "test"); } }, "▶ Tester l'annonce"),
+      h("button", { type: "button", onclick: () => { o = { ...OBS_DEF }; try { localStorage.removeItem("chasseur:obs"); } catch {} initObs(); } }, "Remettre par défaut")),
+    h("div", { class: "obs-apercu" }, frame));
+  maj(false);
+  frame.src = obsUrl(o, "apercu");
+}
+// every 15 s: if the open guide is the game being played, read Steam's local cache and send the counter to the overlay
+async function feedObs() {
+  const rec = G;
+  if (!rec?.appid || !rec.steamList?.length || jobBusy) return;
+  if (await runningAppId() !== rec.appid) return;
+  const loc = await localStats(rec.appid).catch(() => null);
+  const fresh = applyLocal(rec.steamList, loc);
+  if (fresh.length) {
+    const a = fresh[fresh.length - 1];
+    obsDernier = { nom: a.name, icon: a.icon, at: Date.now() };
+    await patchRec(rec.key, (r) => {
+      for (const x of r.steamList || []) { const f = fresh.find((y) => y.api === x.api); if (f) { x.done = true; x.when = f.when; } }
+      if (loc) r.progress = loc.progress;
+    });
+    if (G?.key === rec.key) render();
+    notify("🏆 " + fresh.map((x) => x.name).join(", "));
+  }
+  const list = (G?.key === rec.key ? G : rec).steamList;
+  await api("/api/overlay", { method: "POST", body: JSON.stringify({ appid: rec.appid, jeu: rec.name, fait: list.filter((x) => x.done).length, total: list.length, dernier: obsDernier }) }).catch(() => {});
+}
+function startObs() {
+  initObs();
+  feedObs().catch(() => {}); setInterval(() => feedObs().catch(() => {}), 15e3);
+}
 
 /* ---------- online library (the website): a guide someone already made, instead of making it again ---------- */
 const BIBLIO = "https://chasseur-de-succes.netlify.app";
@@ -684,18 +796,48 @@ function biblioBox() {
       h("span", { text: quoi(e) + ". Pas besoin de le refaire : il s'importe tout de suite." }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(e, ev.currentTarget) }, "📥 Utiliser ce guide"))));
     if (ia) return box.replaceChildren(h("div", { class: "banner info" },
-      h("strong", { text: ia.ia === false ? "📚 Un guide de Kammy existe pour ce jeu" : "🤖 Un guide préparé par Kammy existe pour ce jeu" }),
-      h("span", { text: quoi(ia) + (ia.ia === false ? ". Pas besoin de le refaire : il s'importe tout de suite." : ". Fait avec une IA à partir des guides de la communauté, sans relecture complète : il peut contenir des erreurs.") }),
-      h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser ce guide"))));
+      h("strong", { text: ia.ia === false ? "📚 Un guide de Kammy existe pour ce jeu" : "🎁 Kammy vous a envoyé le guide que vous avez demandé ! Voulez-vous l'utiliser ?" }),
+      h("span", { text: ia.ia === false ? quoi(ia) + ". Pas besoin de le refaire : il s'importe tout de suite." : "(il peut contenir des erreurs)" }),
+      h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser le guide"))));
     if (!rec?.appid) return;
-    const le = demandesIA()[rec.key];
-    box.replaceChildren(h("div", { class: "banner" },
-      h("strong", { text: "🤖 Guide préparé par Kammy" }),
-      h("span", { text: le ? `Demandé le ${new Date(le).toLocaleDateString("fr-FR")}. Kammy le prépare dès que possible : ça peut prendre un peu de temps. Il apparaîtra ici quand il sera prêt ; en attendant, génère le guide sans IA.`
-        : "Pas encore de guide tout fait pour ce jeu. Tu peux en demander un à Kammy : il est préparé avec une IA à partir des guides de la communauté, quand Kammy a le temps, puis il apparaît ici. Ça n'envoie que le nom du jeu." }),
-      le ? null : h("div", { class: "row" }, h("button", { type: "button", onclick: (ev) => demanderIA(rec, ev.currentTarget) }, "🤖 Demander un guide préparé par Kammy"))));
+    box.replaceChildren(banniereDemande(rec, demandesIA()[rec.key]));
   })().catch((err) => console.warn("bibliothèque", err));
   return box;
+}
+// A guide from Kammy (AI factory) for a game that already has one here: always offered as a replacement, until it's taken
+// or refused (that version). Players asked for it, or made their own while waiting: they choose.
+const refusKammy = () => { try { return JSON.parse(localStorage.getItem("chasseur:refus-kammy") || "{}"); } catch { return {}; } };
+function offreKammy() {
+  const box = h("div"), rec = G;
+  if (!rec?.appid) return box;
+  (async () => {
+    const ia = (await iaIndex().catch(() => [])).find((x) => x.key === rec.key);
+    if (!ia || G !== rec || !box.isConnected) return;
+    if ((rec.importe?.le || 0) >= (ia.le || 0) && rec.importe?.par === "Kammy") return;   // this version is the one in use
+    if (refusKammy()[rec.key] === ia.le) return;
+    const demande = !!demandesIA()[rec.key];
+    box.replaceChildren(h("div", { class: "banner info" },
+      h("strong", { text: demande ? "🎁 Kammy vous a envoyé le guide que vous avez demandé !" : "🎁 Kammy a préparé un guide pour ce jeu !" }),
+      h("span", { text: "Voulez-vous remplacer votre guide par celui-ci ? (il peut contenir des erreurs)" }),
+      h("div", { class: "row" },
+        h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA, true) }, "📥 Remplacer mon guide"),
+        h("button", { type: "button", onclick: () => {
+          const r = refusKammy(); r[rec.key] = ia.le;
+          try { localStorage.setItem("chasseur:refus-kammy", JSON.stringify(r)); } catch {}
+          box.replaceChildren();
+        } }, "Non merci"))));
+  })().catch((err) => console.warn("guide de Kammy", err));
+  return box;
+}
+// « ask Kammy » box: before the request (button) or after it (date); requests are received by hand, hence the warning
+const AVERT_DEMANDE = "⚠️ Chaque demande doit être réceptionnée manuellement. La prise en compte de votre guide peut occasionnellement prendre plusieurs heures.";
+function banniereDemande(rec, le) {
+  return h("div", { class: "banner" },
+    h("strong", { text: "🤖 Guide préparé par Kammy" }),
+    h("span", { text: le ? `Demandé le ${new Date(le).toLocaleDateString("fr-FR")}. Kammy le prépare dès que possible : ça peut prendre un peu de temps. Il apparaîtra ici quand il sera prêt.`
+      : "Pas encore de guide tout fait pour ce jeu. Tu peux en demander un à Kammy : il est préparé avec une IA à partir des guides de la communauté, quand Kammy a le temps, puis il apparaît ici. Ça n'envoie que le nom du jeu." }),
+    h("span", { style: "color:var(--warn, #e0a030);font-weight:600", text: AVERT_DEMANDE }),
+    le ? null : h("div", { class: "row" }, h("button", { type: "button", onclick: (ev) => demanderIA(rec, ev.currentTarget) }, "🤖 Demander un guide préparé par Kammy")));
 }
 // only the game's name and number go out (Netlify form of the website), nothing about the player
 async function demanderIA(rec, btn) {
@@ -704,17 +846,17 @@ async function demanderIA(rec, btn) {
     await api("/api/demander-guide", { method: "POST", body: JSON.stringify({ jeu: String(rec.name || "").slice(0, 80), appid: String(rec.appid) }) });
     const d = demandesIA(); d[rec.key] = Date.now();
     try { localStorage.setItem("chasseur:demandes-ia", JSON.stringify(d)); } catch {}
-    btn.textContent = "✓ Demande envoyée";
-    notify(`Demande envoyée à Kammy pour ${rec.name} : le guide apparaîtra ici quand il sera prêt (ça peut prendre un peu de temps).`);
+    btn.closest(".banner")?.replaceWith(banniereDemande(rec, d[rec.key]));
+    notify(`Demande envoyée à Kammy pour ${rec.name}. Kammy le prépare dès que possible : ça peut prendre un peu de temps. Il apparaîtra ici quand il sera prêt.`);
   } catch (e) {
     btn.disabled = false; btn.textContent = "🤖 Demander un guide préparé par Kammy";
     showError("Demande impossible : " + (e.message || e));
   }
 }
-async function biblioImport(e, btn, base = BIBLIO + "/guides") {
+async function biblioImport(e, btn, base = BIBLIO + "/guides", remplacer = false) {
   if (btn) { btn.disabled = true; btn.textContent = "Téléchargement…"; }
   try {
-    await importData(JSON.parse(await curl(`${base}/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`)));
+    await importData(JSON.parse(await curl(`${base}/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`)), remplacer);
   } catch (err) {
     showError("Bibliothèque injoignable : " + (err.message || err) + ". Réessaie, ou génère le guide toi-même.");
     if (btn?.isConnected) { btn.disabled = false; btn.textContent = "📥 Utiliser ce guide"; }
@@ -1372,6 +1514,8 @@ function solRatable(e) {
 }
 function soluceBody() {
   const S = G.soluce, done = (G.soluceDone ||= {});
+  if (!Array.isArray(S.avant)) S.avant = [];
+  if (!Array.isArray(S.doutes)) S.doutes = [];
   const steps = [], chaps = [];
   const count = h("span", { class: "log" });
   // ticking a box only restyles the list, so the page doesn't jump
@@ -1943,7 +2087,7 @@ function render() {
   const B = {};
   const hd = gameHeader(rows);
   const nDone = rows.filter((r) => r.done).length;
-  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes], ""];
+  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes, offreKammy()], ""];
   B.etat = ["Où j'en suis", checkTxt, [
     h("div", { class: "toolbar" }, stepSel ? h("label", { for: "stepSel", text: "Étape :" }) : null, stepSel),
     h("div", { class: "toolbar" }, h("span", { class: "log", text: checkTxt }),
@@ -2826,6 +2970,71 @@ function planCollection(jeux, achs, succes) {
     pourquoi: `Collection de ${jeux.length} jeux (${jeux.map((j) => j.nom).join(", ")}) : chaque jeu a ses propres parties, estimées d'après ses succès (difficulté, défis, New Game +, fins).` };
 }
 
+// The AI writes the walkthrough from the text of the best guide(s) (parts of ~16 000 characters, cut at headings), in French,
+// with the achievements where they unlock; achievements it didn't place go in a last chapter. null = keep the engine's.
+async function soluceParIA(sources, notes, achs, succes, onEtape) {
+  const walk = /walkthrough|step.?by.?step|soluce|roadmap|100 ?%|complete guide|pas à pas/i;
+  const score = (s) => notes.find((n) => n.s === s)?.score || 0;
+  const texte = (s) => s.lignes.map((l) => (l.h ? "#".repeat(Math.min(l.h, 3)) + " " : "") + l.t).join("\n");
+  const tri = sources.filter((s) => s.lignes?.length).sort((a, b) => (walk.test(b.titre) - walk.test(a.titre)) || score(b) - score(a));
+  let txt = "", source = null;
+  for (const s of tri) {
+    const t = texte(s);
+    if (t.length < 1500) continue;
+    txt += (txt ? "\n\n" : "") + `##### Guide : ${s.titre}\n` + t;
+    source ||= s;
+    if (txt.length > 6000) break;
+  }
+  if (!source) return null;
+  const parts = []; let cur = "";
+  for (const l of txt.slice(0, 80000).split("\n")) {
+    if ((cur.length > 16000 && /^#/.test(l)) || cur.length > 22000) { parts.push(cur); cur = ""; }
+    cur += l + "\n";
+  }
+  if (cur.trim()) parts.push(cur);
+  const liste = achs.map((a) => ({ api: a.api, nom: a.nom, nomEn: a.nomEn, desc: a.descEn || a.desc }));
+  const res = await aideSoluce(parts, liste, (k, n) => onEtape(`Soluce pas à pas écrite par l'IA… partie ${k}/${n}`));
+  const parApi = new Map(succes.map((s) => [s.api, s]));
+  const parNom = new Map(achs.flatMap((a) => a.noms.map((n) => [norm(n), a.api])));
+  const KS = new Set(["log", "item", "choice", "ach", "warn"]);
+  const str = (v, n) => (typeof v === "string" ? couper(v.trim(), n) : "");
+  const chapitres = [], avant = [], places = new Set();
+  for (const r of res) {
+    if (!r || !Array.isArray(r.chapitres)) continue;
+    for (const a of Array.isArray(r.avant) ? r.avant : []) if (str(a, 300) && avant.length < 8) avant.push(str(a, 300));
+    for (const c of r.chapitres) {
+      const nom = str(c?.nom, 90);
+      const et = [];
+      for (const e of Array.isArray(c?.etapes) ? c.etapes : []) {
+        let k = KS.has(e?.k) ? e.k : "log";
+        const d = str(e?.d, 500), n = str(e?.nom, 90);
+        let api = parApi.has(e?.api) ? e.api : parNom.get(norm(n)) || null;
+        // the model often files an achievement as an item or a choice: a step named after one is that achievement
+        if (api && !places.has(api)) k = "ach";
+        if (k === "ach" && (!api || places.has(api))) { if (!d) continue; k = "log"; api = null; }
+        if (!d && !n) continue;
+        if (api && k === "ach") places.add(api);
+        const s = api ? parApi.get(api) : null;
+        et.push({ k, nom: n, d: d || (s ? couper(s.comment || "", 400) : ""), r: k === "warn" || !!(k === "ach" && s?.ratable), medias: [], ...(k === "ach" ? { api } : {}) });
+      }
+      if (!et.length) continue;
+      const prev = chapitres[chapitres.length - 1];
+      if (prev && norm(prev.nom) === norm(nom)) prev.etapes.push(...et); else chapitres.push({ nom: nom || "Suite", resume: "", etapes: et });
+    }
+  }
+  if (chapitres.reduce((n, c) => n + c.etapes.length, 0) < 5) return null;
+  const reste = succes.filter((s) => !places.has(s.api));
+  if (reste.length) chapitres.push({ nom: "Autres succès (à faire quand tu veux)", resume: "", etapes: reste.map((s) => ({ k: "ach", nom: s.nom, api: s.api, _s: s })) });
+  const etapes = chapitres.map((c, i) => ({ id: "e" + (i + 1), nom: c.nom, dejaFr: true }));
+  for (const s of succes) s.etape = null;
+  chapitres.forEach((c, i) => { for (const e of c.etapes) if (e.k === "ach" && parApi.has(e.api) && !parApi.get(e.api).etape) parApi.get(e.api).etape = "e" + (i + 1); });
+  for (const c of chapitres) {
+    const n = (k) => c.etapes.filter((e) => e.k === k).length;
+    c.resume = [n("item") && `${n("item")} objet${n("item") > 1 ? "s" : ""}`, n("choice") && `${n("choice")} choix`, n("ach") && `${n("ach")} succès`, n("warn") && `${n("warn")} point${n("warn") > 1 ? "s" : ""} de non-retour`].filter(Boolean).join(" · ");
+  }
+  return { soluce: { avant, doutes: [], chapitres, source: source.url, sourceTitre: source.titre, ia: true }, etapes };
+}
+
 async function construireGuide(rec, onEtape = () => {}) {
   const list = rec.steamList || [];
   if (!list.length) throw new Error("liste des succès Steam vide");
@@ -2980,6 +3189,13 @@ async function construireGuide(rec, onEtape = () => {}) {
     }
     soluce.source = best.s.url; soluce.sourceTitre = best.s.titre;
   }
+  // optional AI walkthrough (aideSoluce: the AI factory only): the AI writes the step-by-step in French from the best
+  // guide's text. Kept: PowerPyx's chapter-by-chapter walkthrough (better than what fits in the AI's memory).
+  let soluceIA = false;
+  if (typeof aideSoluce === "function" && !/^PowerPyx : soluce/.test(best?.s.titre || "")) {
+    const r = await soluceParIA(sources, notes, achs, succes, onEtape).catch((e) => { console.warn("soluce IA", e); return null; });
+    if (r) { soluce = r.soluce; etapes = r.etapes; soluceIA = true; }
+  }
   // a collection: one step per game (its achievements under it), the runs counted game by game
   if (jeux) {
     const de = jeuDe;
@@ -3006,7 +3222,7 @@ async function construireGuide(rec, onEtape = () => {}) {
   // French
   onEtape("Traduction en français…");
   const textes = [...succes.flatMap((s) => (s._ia ? [] : [s.comment, s.piege, s.rattrapage])), ...etapes.filter((e) => !e.jeu).map((e) => e.nom), ...intro, duree, parties, runs.citation,
-    ...(soluce ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
+    ...(soluce && !soluceIA ? soluce.chapitres.flatMap((c) => [c.dejaFr ? "" : c.nom, c.sous, ...c.etapes.map((e) => e.zone || e.d)]) : [])];
   const fr = await traduire(textes, (a, b) => onEtape(`Traduction en français… ${a}/${b}`));
   for (const s of succes) {
     if (!s._ia) { s.comment = fr(s.comment); s.piege = fr(s.piege); s.rattrapage = fr(s.rattrapage); }
@@ -3016,7 +3232,7 @@ async function construireGuide(rec, onEtape = () => {}) {
   }
   const avecLieu = (x) => { x.nom = (x.dejaFr ? x.nom : fr(x.nom)) + (x.lieu ? " : " + x.lieu : ""); delete x.lieu; delete x.dejaFr; };
   for (const e of etapes) { if (e.jeu) delete e.jeu; else avecLieu(e); }   // a game's title stays as it is
-  if (soluce) for (const c of soluce.chapitres) {
+  if (soluce && !soluceIA) for (const c of soluce.chapitres) {
     avecLieu(c);
     if (c.sous) c.nom += " · " + fr(c.sous);
     if (c.sousFr) c.nom += " · " + c.sousFr;
@@ -5635,6 +5851,7 @@ async function enableFull() {
   renderSaved();
   if (G) { if (G.appid) await syncSteam(true); render(); }
   watchRunning(); setInterval(watchRunning, 60e3);
+  if (OBS_LOCAL) startObs();
   setInterval(syncFromDisk, 5000);
   // Stream Deck keys: the server gives them to this window only when the mini window isn't open
   setInterval(async () => { const c = (await api("/api/commande?qui=principale").then((r) => r.text()).catch(() => "")).trim(); if (c) handleCommand(c); }, 2000);

@@ -4,15 +4,17 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;900&display=swap">
 <style>
 /* OBS browser source (440x170, local file). Shows the achievement counter of the game being played while the
-   Chasseur de Succès mini window feeds it (serveur.ps1, /api/overlay-etat); pops a card on each unlock. Empty otherwise. */
-:root { --cream: #FFF9CC; --orange: #D67329; --brown: #4a2a12; }
+   Chasseur de Succès feeds it (main window on the running game's guide, or the mini window; serveur.ps1, /api/overlay-etat);
+   pops a card on each unlock. Empty otherwise. Settings in the URL (built by the app's « 📺 Source OBS » menu):
+   fond/accent/texte (hex), taille (%), arrondi (px), titre, jeu=0, barre=0, annonce=0, duree (s), compte=pct. */
+:root { --cream: #FFF9CC; --orange: #D67329; --brown: #4a2a12; --dark: #a4521a; --barbg: #f0dfa8; --barline: #e8b98a; --r: 24px; color-scheme: light dark }   /* stays see-through inside the app's dark preview */
 html, body { margin: 0; background: transparent; overflow: hidden; width: 440px; height: 170px }
 body { position: relative; font-family: Montserrat, "Segoe UI", sans-serif; color: var(--brown) }
-.card { position: absolute; inset: 8px; background: var(--cream); border: 4px solid var(--orange); border-radius: 24px;
-  box-shadow: 0 6px 0 #a4521a, 0 10px 24px #0006; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 4px; padding: 0 18px 0 12px;
+.card { position: absolute; inset: 8px; background: var(--cream); border: 4px solid var(--orange); border-radius: var(--r);
+  box-shadow: 0 6px 0 var(--dark), 0 10px 24px #0006; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 4px; padding: 0 18px 0 12px;
   transition: opacity .5s, transform .5s cubic-bezier(.3,1.6,.5,1) }
 .card.off { opacity: 0; transform: translateY(20px) scale(.9) }
-.ico { width: 84px; height: 84px; border-radius: 18px; background: var(--orange); display: grid; place-items: center; overflow: hidden; border: 3px solid #a4521a }
+.ico { width: 84px; height: 84px; border-radius: 18px; background: var(--orange); display: grid; place-items: center; overflow: hidden; border: 3px solid var(--dark) }
 .ico img { width: 100%; height: 100%; object-fit: cover; display: block }
 .ico span { font-size: 46px; line-height: 1 }
 .ico .trophee { width: 72px; height: 72px; filter: drop-shadow(0 2px 1px #0005) }
@@ -20,13 +22,13 @@ body { position: relative; font-family: Montserrat, "Segoe UI", sans-serif; colo
 .big { font: 900 44px/1.05 Montserrat, sans-serif; white-space: nowrap }
 .big small { font-size: 26px; opacity: .7 }
 .game { font: 700 15px/1.2 Montserrat, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 290px; opacity: .8 }
-.bar { height: 10px; border-radius: 5px; background: #f0dfa8; overflow: hidden; margin-top: 6px; border: 2px solid #e8b98a }
+.bar { height: 10px; border-radius: 5px; background: var(--barbg); overflow: hidden; margin-top: 6px; border: 2px solid var(--barline) }
 .bar > div { height: 100%; background: var(--orange); transition: width 1s ease }
 .card.pop { animation: pop .7s cubic-bezier(.3,1.8,.5,1), glow 1.2s ease-in-out .7s 4 alternate }
 .card.pop .lbl { color: #c0392b }
 .card.pop .big { font-size: 24px; white-space: normal; line-height: 1.1 }
 @keyframes pop { from { transform: scale(.6) rotate(-4deg) } to { transform: none } }
-@keyframes glow { to { box-shadow: 0 6px 0 #a4521a, 0 0 34px #ffd36b } }
+@keyframes glow { to { box-shadow: 0 6px 0 var(--dark), 0 0 34px #ffd36b } }
 </style></head><body>
 <div class="card off" id="card">
   <div class="ico" id="ico"></div>
@@ -40,6 +42,23 @@ body { position: relative; font-family: Montserrat, "Segoe UI", sans-serif; colo
 </div>
 <script>
 const $ = (s) => document.getElementById(s);
+// settings from the URL; derived colours only change when the user picked their own (default look unchanged)
+const P = new URLSearchParams(location.search);
+const hex = (k) => /^[0-9a-f]{6}$/i.test(P.get(k) || "") ? "#" + P.get(k) : null;
+const mix = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+const num = (k, d, lo, hi) => { const n = parseFloat(P.get(k)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const OPT = { titre: (P.get("titre") || "Succès Steam").slice(0, 30), jeu: P.get("jeu") !== "0", barre: P.get("barre") !== "0",
+  annonce: P.get("annonce") !== "0", duree: num("duree", 9, 2, 30) * 1000, pct: P.get("compte") === "pct" };
+{
+  const st = document.documentElement.style, fond = hex("fond"), accent = hex("accent"), texte = hex("texte");
+  if (fond) st.setProperty("--cream", fond);
+  if (texte) st.setProperty("--brown", texte);
+  if (accent) { st.setProperty("--orange", accent); st.setProperty("--dark", mix(accent, "#000000", .25)); }
+  if (fond || accent) { const f = fond || "#FFF9CC", a = accent || "#D67329"; st.setProperty("--barbg", mix(f, a, .2)); st.setProperty("--barline", mix(f, a, .45)); }
+  st.setProperty("--r", num("arrondi", 24, 0, 60) + "px");
+  st.zoom = num("taille", 100, 30, 300) / 100;   // the OBS source size grows with it (440 x 170 at 100 %)
+}
+const popped = new Map();   // name → time: the main window and the mini window can both report the same unlock
 // served by the app at /obs: same port first (a local file page is blocked from fetching localhost)
 const PORTS = [...new Set([+location.port, 8777, 8778, 8779, 8780, 8781, 8782, 8783, 8784, 8785, 8786].filter(Boolean))];
 let port = null, state = null, shownAt = 0, popUntil = 0;
@@ -62,24 +81,25 @@ function showCounter(s) {
   if (Date.now() < popUntil) return;
   const c = $("card");
   c.classList.remove("pop");
-  $("lbl").textContent = "Succès Steam";
+  $("lbl").textContent = OPT.titre;
   $("big").innerHTML = "";
-  $("big").append(String(s.fait), Object.assign(document.createElement("small"), { textContent: " / " + s.total }));
+  if (OPT.pct) $("big").append(String(Math.floor(100 * s.fait / s.total)), Object.assign(document.createElement("small"), { textContent: " %" }));
+  else $("big").append(String(s.fait), Object.assign(document.createElement("small"), { textContent: " / " + s.total }));
   $("game").textContent = s.jeu || "";
-  $("game").hidden = false; $("barBox").hidden = false;
+  $("game").hidden = !OPT.jeu; $("barBox").hidden = !OPT.barre;
   $("bar").style.width = (100 * s.fait / s.total).toFixed(1) + "%";
   $("ico").replaceChildren(trophee());
 }
 function pop(d, s) {
   const c = $("card");
-  popUntil = Date.now() + 9000;
+  popUntil = Date.now() + OPT.duree;
   c.classList.remove("off", "pop"); void c.offsetWidth; c.classList.add("pop");
   $("lbl").textContent = s.fait === s.total ? "100 % ! Dernier succès !" : "Succès débloqué !";
   $("big").textContent = d.nom;
   $("game").hidden = true; $("barBox").hidden = true;
   const ico = $("ico");
   if (d.icon && /^https:\/\//.test(d.icon)) { const i = new Image(); i.src = d.icon; i.onerror = () => ico.replaceChildren(trophee()); ico.replaceChildren(i); }
-  setTimeout(() => { popUntil = 0; if (state) showCounter(state); }, 9000);
+  setTimeout(() => { popUntil = 0; if (state) showCounter(state); }, OPT.duree);
 }
 async function tick() {
   const s = await fetchState();
@@ -87,16 +107,21 @@ async function tick() {
   $("card").classList.toggle("off", !live && Date.now() >= popUntil);
   if (!live) { state = null; return; }
   const d = s.dernier;
-  if (d && d.at && d.at > shownAt && d.at > started - 60e3) { shownAt = d.at; state = s; pop(d, s); return; }
+  if (d && d.at && d.at > shownAt && d.at > started - 60e3) {
+    shownAt = d.at;
+    const vu = popped.get(d.nom);
+    popped.set(d.nom, Date.now());
+    if (OPT.annonce && !(vu && Date.now() - vu < 5 * 60e3)) { state = s; pop(d, s); return; }
+  }
   if (d?.at > shownAt) shownAt = d.at;
   state = s;
   showCounter(s);
 }
-// test without a game: open with ?test → fake counter then a fake unlock
-if (location.search.includes("test")) {
+// without a game: ?apercu → fake counter (the app's settings preview), ?test → same then a fake unlock
+if (P.has("test") || P.has("apercu")) {
   state = { jeu: "Jeu de test", fait: 33, total: 50 };
   $("card").classList.remove("off"); showCounter(state);
-  setTimeout(() => { state.fait = 34; pop({ nom: "Le plus long nom de succès possible pour voir", at: Date.now() }, state); }, 1500);
+  if (P.has("test")) setTimeout(() => { state.fait = 34; pop({ nom: "Le plus long nom de succès possible pour voir", at: Date.now() }, state); }, 1000);
 } else { tick(); setInterval(tick, 3000); }
 </script>
 </body></html>
