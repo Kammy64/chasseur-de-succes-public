@@ -800,6 +800,9 @@ function biblioBox() {
       h("span", { text: ia.ia === false ? quoi(ia) + ". Pas besoin de le refaire : il s'importe tout de suite." : "(il peut contenir des erreurs)" }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser le guide"))));
     if (!rec?.appid) return;
+    if (await sansSucces(rec.appid) && G === rec && box.isConnected) return box.replaceChildren(h("div", { class: "banner" },
+      h("strong", { text: "🚫 Ce jeu n'a pas de succès Steam" }),
+      h("span", { text: "Il n'y a rien à débloquer sur Steam pour ce jeu, donc pas de guide 100 % possible." })));
     box.replaceChildren(banniereDemande(rec, demandesIA()[rec.key]));
   })().catch((err) => console.warn("bibliothèque", err));
   return box;
@@ -1047,6 +1050,14 @@ function warnBox(rows) {
     h("span", { class: "muted", text: "Le guide dira si des succès en dépendent (encart rouge si oui)." }));
 }
 
+// true only when Steam clearly answers "no achievements" (Undertale): a network error keeps the request button
+async function sansSucces(appid) {
+  try {
+    const l = JSON.parse(await curl(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`)).achievementpercentages?.achievements;
+    return Array.isArray(l) && l.length === 0;
+  }
+  catch { return false; }
+}
 async function fetchGlobalPct(appid) {
   try {
     const j = JSON.parse(await curl(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`));

@@ -129,7 +129,7 @@ $null = $http.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'Mozil
 $null = $http.DefaultRequestHeaders.TryAddWithoutValidation('Accept-Language', 'fr-FR,fr;q=0.9,en;q=0.8')
 
 # Only these sites can be fetched through the server
-$Allowed = '^(steamcommunity\.com|api\.steampowered\.com|store\.steampowered\.com|[a-z0-9.-]+\.steamstatic\.com|[a-z0-9.-]+\.steamusercontent\.com|steamcdn-a\.akamaihd\.net|www\.youtube\.com|i\.ytimg\.com|chasseur-de-succes\.netlify\.app)$'
+$Allowed = '^(steamcommunity\.com|api\.steampowered\.com|store\.steampowered\.com|[a-z0-9.-]+\.steamstatic\.com|[a-z0-9.-]+\.steamusercontent\.com|steamcdn-a\.akamaihd\.net|www\.youtube\.com|i\.ytimg\.com|chasseur-de-succes\.netlify\.app|raw\.githubusercontent\.com)$'
 function Test-Allowed([string]$u) {
     try { $x = [Uri]$u; return ($x.Scheme -eq 'https' -and $x.Host -match $Allowed) } catch { return $false }
 }
