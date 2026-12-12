@@ -12,6 +12,8 @@ const MOT = {
   pasRatable: /\b(?:not|isn'?t|aren'?t|never|non)[ -](?:be )?missable|can(?:no|')t be missed|unmissable|cannot miss|can'?t miss|impossible to miss|nothing (?:is )?missable|no missables?|pas ratable|aucun (?:succès )?ratable/gi,
   condition: /\b(?:hard(?:est)?|nightmare|insane|expert|legendary|hardcore|survivor|veteran|brutal) (?:mode|difficulty)|\bon (?:hard|nightmare|insane|expert|legendary|hardcore|veteran)\b|without (?:dying|taking (?:any )?damage|getting hit|being (?:seen|detected|spotted)|killing|saving|using|upgrad\w+)|\bno (?:damage|deaths?|kills?|saves?|upgrades?)\b|deathless|permadeath|speed ?run|\bunder \d+ ?(?:min|minutes|hours|h)\b|in (?:less|under) than \d+|separate (?:play ?through|run|save)|second play ?through|new game ?\+|\bng ?\+/i,
   enLigne: /\b(?:play|win|complete|finish)\w* (?:\w+ )?(?:online|ranked)|online (?:match|game|mode|lobby|co-?op|multiplayer|session)|multiplayer (?:match|game|mode|session)|\branked\b|matchmaking|\bpvp\b|leaderboards?/i,
+  // said by the guides about an achievement: it can't be done alone/offline (RE6 Siege, Predator…)
+  enLigneSeul: /online[- ]only|requires? (?:an? )?(?:internet connection|online (?:play|connection|access|partner))|can(?:no|')t be (?:played|done|earned|obtained|unlocked) (?:alone|solo|offline)|(?:find|need|get) (?:a |another )?boost(?:ing)? (?:partner|buddy|group)|boost(?:ing)? (?:partner|session|group)|player[- ]controlled|other players online|dead (?:servers?|multiplayer|online)|servers? (?:are |were )?(?:shut ?down|offline|closed)/i,
   // an achievement that doesn't unlock as it should (patch, known bug) — said by the guides
   bug: /\b(?:bugged|glitched|buggy|bugu[ée]|bugg[ée]|bogu[ée])\b|(?:achievement|trophy|it) (?:is|was|seems|appears|has been|may be|might be|can be)(?: to be)? (?:currently |still |often )?(?:broken|bugged|glitched)|\bbroken for (?:many|some|a lot|most)|known (?:bug|issue|glitch)|\b(?:a|this|the) (?:bug|glitch)\b|patched out|\bdowngrad\w+|(?:does ?n[o']t|did ?n[o']t|won'?t|may not|might not|will not|fails? to) (?:always |properly |correctly )?(?:unlock|pop|trigger|register)\b(?! (?:if|unless|until|when|before|after))|not (?:unlocking|popping|registering)/i,
   rattrapage: /chapter (?:select|replay)|episode select|level select|replay|new game ?\+|\bng ?\+|reload|another play ?through|second play ?through|manual save|save before|backup/i,
@@ -687,6 +689,58 @@ async function soluceParIA(sources, notes, achs, succes, onEtape) {
   return { soluce: { avant, doutes: [], chapitres, source: source.url, sourceTitre: source.titre, ia: true }, etapes };
 }
 
+// the game's DLCs on the Steam store: [{nom: "Siege Mode", prix: "3,99€", rx}] (soundtracks, wallpapers, art books left out)
+async function dlcBoutique(appid) {
+  const info = async (id) => Object.values(JSON.parse(await curl(`https://store.steampowered.com/api/appdetails?appids=${id}&cc=fr&l=french`)))[0]?.data;
+  const ids = ((await info(appid).catch(() => null))?.dlc || []).slice(0, 20);
+  const out = [];
+  for (const id of ids) {
+    const d = await info(id).catch(() => null);
+    if (!d?.name || /soundtrack|\bost\b|wallpaper|art ?book|artbook|digital (?:art|book)|comic/i.test(d.name)) continue;
+    const nom = d.name.replace(/^[^:–]*[:–]\s*/, "").replace(/^-\s*/, "").trim() || d.name;
+    const mot = nom.replace(/\b(?:mode|pack|dlc|expansion|bundle|edition|content|add-?on)\b/gi, "").replace(/\s{2,}/g, " ").trim();
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const motifs = [esc(nom), ...(mot.length >= 4 && mot !== nom ? [`${esc(mot)} mode`, `mode ${esc(mot)}`, `${esc(mot)} (?:dlc|expansion)`] : [])];
+    out.push({ nom, prix: d.is_free ? "gratuit" : d.price_overview?.final_formatted || "payant", rx: new RegExp(`\\b(?:${motifs.join("|")})\\b`, "i") });
+  }
+  return out;
+}
+
+// achievements played online or needing a paid DLC: out of the story chapters (online ones always, DLC ones only from
+// the leftovers chapter) into one chapter per DLC / « Succès en ligne », opened by a warning (RE6: 20 versus-mode
+// achievements were lost in « Succès non couverts »)
+function regrouperEnLigne(soluce, succes, etapes) {
+  const parApi = new Map(succes.map((s) => [s.api, s]));
+  const restes = /^(?:autres succès|succès non couverts|hors guide)/i;
+  const groupes = new Map();
+  for (const c of soluce.chapitres) {
+    const reste = c.autres || restes.test(c.nom || "");
+    c.etapes = c.etapes.filter((e) => {
+      const s = e.k === "ach" && parApi.get(e.api);
+      if (!s || !(s.online || (s.dlc && reste))) return true;
+      const cle = s.dlc ? s.dlc.toLowerCase() : "";
+      if (!groupes.has(cle)) groupes.set(cle, { dlc: s.dlc, online: false, etapes: [] });
+      const g = groupes.get(cle); g.online ||= s.online; g.etapes.push(e);
+      return false;
+    });
+  }
+  if (!groupes.size) return;
+  soluce.chapitres = soluce.chapitres.filter((c) => c.etapes.some((e) => !e.zone && !(e.k === "warn" && /hors guide/i.test(e.nom || ""))));
+  const avecIds = etapes.length && etapes.every((e) => /^e\d+$/.test(e.id));
+  for (const g of groupes.values()) {
+    if (g.online) for (const e of g.etapes) parApi.get(e.api).online = true;
+    const nom = g.dlc ? `DLC : ${g.dlc}${g.online ? " (en ligne)" : ""}` : "Succès en ligne";
+    const d = [g.dlc ? `Ces succès demandent un contenu à acheter à part sur Steam (${g.dlc}).` : "",
+      g.online ? "Ils se jouent EN LIGNE avec d'autres joueurs, impossible seul : vérifie qu'il reste du monde, ou organise-toi avec un ami." : ""].filter(Boolean).join(" ");
+    soluce.chapitres.push({ nom, resume: `${g.etapes.length} succès`, etapes: [{ k: "warn", nom: g.online ? "En ligne" + (g.dlc ? " + DLC" : "") : "DLC", d, r: false, medias: [] }, ...g.etapes] });
+    if (avecIds) {
+      const id = "e" + (etapes.length + 1);
+      etapes.push({ id, nom });
+      for (const e of g.etapes) parApi.get(e.api).etape = id;
+    }
+  }
+}
+
 async function construireGuide(rec, onEtape = () => {}) {
   const list = rec.steamList || [];
   if (!list.length) throw new Error("liste des succès Steam vide");
@@ -752,6 +806,8 @@ async function construireGuide(rec, onEtape = () => {}) {
   }
   if (!sources.length) throw new Error("aucun guide trouvé pour ce jeu (ni Steam ni web)");
 
+  onEtape("Contenus additionnels (DLC) sur la boutique Steam…");
+  const dlcs = await dlcBoutique(rec.appid).catch(() => []);
   // each achievement: best passage across sources
   onEtape(`Découpage de ${sources.length} guides, succès par succès…`);
   const succes = achs.map((a) => {
@@ -769,8 +825,12 @@ async function construireGuide(rec, onEtape = () => {}) {
     return {
       api: a.api, nom: a.nom, etape: null, partie: 1,
       ratable, conditionnel: MOT.condition.test(`${a.descEn} ${a.desc} ${tous}`.slice(0, 3000)),
-      collectible: coll, online: MOT.enLigne.test(`${a.descEn} ${a.desc}`) || MOT.enLigne.test(phrases(texte).slice(0, 2).join(" ")),
-      dlc: vus.find((v) => v.f.dlc)?.f.dlc || null,
+      collectible: coll, online: MOT.enLigne.test(`${a.descEn} ${a.desc}`) || MOT.enLigne.test(phrases(texte).slice(0, 2).join(" ")) || MOT.enLigneSeul.test(tous.slice(0, 4000)),
+      dlc: (() => {
+        const titre = vus.find((v) => v.f.dlc)?.f.dlc || "";
+        const d = dlcs.find((x) => x.rx.test(`${titre} ${a.nomEn} ${a.descEn} ${a.desc} ${texte.slice(0, 400)}`));
+        return d ? `${d.nom}, ${d.prix}` : titre.replace(/^(?:dlc|downloadable content)\s*[:–-]\s*/i, "") || null;
+      })(),
       fiabilite: vus.filter((v) => v.f.sc >= 9).length >= 2 ? "sure" : b ? "probable" : "doute",
       type: coll ? "collection" : "autre",
       comment: couper(texte, 700),
@@ -789,7 +849,7 @@ async function construireGuide(rec, onEtape = () => {}) {
   // whether it can be missed. Any failure or odd answer keeps the engine's own text.
   // aideIALot (optional, Claude): the same fiches asked all at once, Map api → fiche
   if (typeof aideIA === "function" || typeof aideIALot === "function") {
-    const demande = (s) => { const a = achs.find((x) => x.api === s.api); return { api: s.api, nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000) }; };
+    const demande = (s) => { const a = achs.find((x) => x.api === s.api); return { api: s.api, nom: a.nom, nomEn: a.nomEn, desc: a.desc, descEn: a.descEn, passages: s._tous.slice(0, 6000), dlcs: dlcs.map((d) => `${d.nom} (${d.prix})`) }; };
     const lot = typeof aideIALot === "function" ? await aideIALot(succes.filter((s) => s._tous && !s.bug).map(demande), onEtape).catch(() => new Map()) : null;
     let n = 0;
     for (const s of succes) {
@@ -799,6 +859,8 @@ async function construireGuide(rec, onEtape = () => {}) {
       if (!r || typeof r.explication !== "string" || r.explication.trim().length < 20) continue;
       const txt = (v) => (typeof v === "string" ? couper(v.trim(), 240) : "");
       Object.assign(s, { comment: couper(r.explication.trim(), 700), ratable: r.ratable === true, piege: r.ratable === true ? txt(r.piege) : "", rattrapage: r.ratable === true ? txt(r.rattrapage) : "", _ia: true });
+      if (typeof r.enLigne === "boolean") s.online = r.enLigne;
+      if (typeof r.dlc === "string") s.dlc = r.dlc.trim() ? couper(r.dlc.trim(), 80) : null;
     }
   }
   for (const s of succes) delete s._tous;
@@ -898,6 +960,8 @@ async function construireGuide(rec, onEtape = () => {}) {
     e.medias = (s.medias || []).filter((m) => !m.video).slice(0, 1);
     delete e._s;
   }
+
+  if (soluce) regrouperEnLigne(soluce, succes, etapes);
 
   const nTrouves = succes.filter((s) => s.src).length, nRat = succes.filter((s) => s.ratable).length;
   const guide = {
