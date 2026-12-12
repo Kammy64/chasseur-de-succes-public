@@ -629,6 +629,12 @@ async function shareGuide() {
   document.body.append(a); a.click(); a.remove();
   notify(`« ${file} » est dans tes Téléchargements. Envoie ce fichier ; l'autre clique « 📥 Importer un guide » sur l'accueil.`);
 }
+// what a guide says (not who has it, nor their ticks): an imported guide sent back untouched is spotted
+function empreinte(d) {
+  const t = JSON.stringify([d.guide, d.soluce, d.collect, d.details]);
+  let h1 = 5381; for (let i = 0; i < t.length; i++) h1 = (h1 * 33 + t.charCodeAt(i)) | 0;
+  return t.length + ":" + (h1 >>> 0).toString(36);
+}
 async function importGuide(f) {
   let d;
   try { d = JSON.parse(await f.text()); } catch { showError("Ce fichier n'est pas un guide du Chasseur de Succès."); return; }
@@ -638,7 +644,7 @@ async function importData(d, remplacer = false) {
   if (!d || typeof d !== "object" || !/^(a\d{1,10}|n-[a-z0-9-]{1,70})$/.test(String(d.key)) || !Array.isArray(d.guide?.succes)) { showError("Ce fichier n'est pas un guide du Chasseur de Succès."); return; }
   const par = d.ia ? "Kammy" : d.partage?.par || "";
   const by = par ? ` (${d.ia ? "envoyé" : "partagé"} par ${par})` : "";
-  const neuf = { ...sansPerso(d), importe: { par, le: Date.now() } };
+  const neuf = { ...sansPerso(d), importe: { par, le: Date.now(), empreinte: empreinte(d) } };
   delete neuf.chasseur;
   const old = await loadRec(neuf.key);
   if (old?.guide && !remplacer && !confirm(`Tu as déjà un guide pour ${old.name}. Le remplacer par celui-ci${by} ?\n(tes cases cochées de la soluce et des collectibles repartent de zéro)`)) return;
@@ -868,6 +874,10 @@ async function biblioImport(e, btn, base = BIBLIO + "/guides", remplacer = false
 // the guide goes to the website's form: it shows in the library once checked by hand
 async function biblioSend(btn) {
   if (!G?.guide) return;
+  if (G.importe?.empreinte && G.importe.empreinte === empreinte(G)) {
+    showError(`Ce guide vient déjà ${G.importe.par ? "de " + G.importe.par + " " : ""}(importé tel quel) : rien de nouveau à envoyer. Complète-le ou corrige-le d'abord, puis renvoie-le.`);
+    return;
+  }
   const data = { chasseur: 1, ...sansPerso(G), partage: { par: steam.persona || "", le: Date.now() } };
   const file = `${G.key}.chasseur`, txt = JSON.stringify(data);
   btn.disabled = true; btn.textContent = "Envoi…";
