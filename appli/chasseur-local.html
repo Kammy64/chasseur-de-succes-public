@@ -794,6 +794,32 @@ async function iaIndex() {
   iaAt = Date.now();
   return iaIdx;
 }
+// some games are better served by a dedicated tool than by a guide (hundreds of achievements, progress read from the save):
+// guides-ia/outils.json lists them, kept apart from index.json so the AI factory never rewrites it
+let outilsIdx = null, outilsAt = 0;
+async function outilPour(appid) {
+  if (!outilsIdx || Date.now() - outilsAt > 10 * 60e3) {
+    outilsAt = Date.now();   // a failed read also waits 10 min, instead of a new request at every render
+    try {
+      const d = JSON.parse(await curl(`${BIBLIO_IA}/outils.json?v=${Date.now()}`));
+      outilsIdx = Array.isArray(d?.outils) ? d.outils : [];
+    } catch (err) { outilsIdx ||= []; console.warn("outils", err); }
+  }
+  return outilsIdx.find((o) => o?.appid === appid && typeof o.nom === "string" && safeUrl(o.url)) || null;
+}
+function outilBanner(o) {
+  return h("div", { class: "banner info" },
+    h("strong", { text: `🧰 Pour ce jeu, un outil fait mieux qu'un guide : ${o.nom}` }),
+    typeof o.texte === "string" && o.texte ? h("span", { text: o.texte }) : null,
+    h("div", { class: "row" }, h("a", { class: "btnlink", href: safeUrl(o.url), target: "_blank", rel: "noopener" }, `Ouvrir ${o.nom} ↗`)));
+}
+// shown above the guide of a game that has a recommended tool
+function outilBox() {
+  const box = h("div"), rec = G;
+  if (!rec?.appid) return box;
+  outilPour(rec.appid).then((o) => { if (o && G === rec && box.isConnected) box.replaceChildren(outilBanner(o)); }).catch((err) => console.warn("outils", err));
+  return box;
+}
 // my own guides on the same GitHub folder: set by the local version only (fabriquer-version-locale.py)
 let publierGitHub = null;
 const demandesIA = () => { try { return JSON.parse(localStorage.getItem("chasseur:demandes-ia") || "{}"); } catch { return {}; } };
@@ -805,16 +831,19 @@ function biblioBox() {
   (async () => {
     const e = (await biblioIndex().catch(() => [])).find((x) => x.key === rec?.key);
     const ia = e ? null : (await iaIndex().catch(() => [])).find((x) => x.key === rec?.key);
+    const outil = rec?.appid ? await outilPour(rec.appid).catch(() => null) : null;
     if (G !== rec || !box.isConnected) return;
-    if (e) return box.replaceChildren(h("div", { class: "banner info" },
+    // a recommended tool comes first; the guides that exist stay offered below it, but no request for a new one
+    if (outil) box.append(outilBanner(outil));
+    if (e) return box.append(h("div", { class: "banner info" },
       h("strong", { text: "📚 Un guide existe déjà pour ce jeu dans la bibliothèque" }),
       h("span", { text: quoi(e) + ". Pas besoin de le refaire : il s'importe tout de suite." }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(e, ev.currentTarget) }, "📥 Utiliser ce guide"))));
-    if (ia) return box.replaceChildren(h("div", { class: "banner info" },
+    if (ia) return box.append(h("div", { class: "banner info" },
       h("strong", { text: ia.ia === false ? "📚 Un guide de Kammy existe pour ce jeu" : "🎁 Kammy vous a envoyé le guide que vous avez demandé ! Voulez-vous l'utiliser ?" }),
       h("span", { text: ia.ia === false ? quoi(ia) + ". Pas besoin de le refaire : il s'importe tout de suite." : "(il peut contenir des erreurs)" }),
       h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: (ev) => biblioImport(ia, ev.currentTarget, BIBLIO_IA) }, "📥 Utiliser le guide"))));
-    if (!rec?.appid) return;
+    if (!rec?.appid || outil) return;
     if (await sansSucces(rec.appid) && G === rec && box.isConnected) return box.replaceChildren(h("div", { class: "banner" },
       h("strong", { text: "🚫 Ce jeu n'a pas de succès Steam" }),
       h("span", { text: "Il n'y a rien à débloquer sur Steam pour ce jeu, donc pas de guide 100 % possible." })));
@@ -2120,7 +2149,7 @@ function render() {
   const B = {};
   const hd = gameHeader(rows);
   const nDone = rows.filter((r) => r.done).length;
-  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes, offreKammy()], ""];
+  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes, outilBox(), offreKammy()], ""];
   B.etat = ["Où j'en suis", checkTxt, [
     h("div", { class: "toolbar" }, stepSel ? h("label", { for: "stepSel", text: "Étape :" }) : null, stepSel),
     h("div", { class: "toolbar" }, h("span", { class: "log", text: checkTxt }),

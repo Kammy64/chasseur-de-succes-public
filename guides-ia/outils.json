@@ -1,0 +1,11 @@
+{
+ "outils": [
+  {
+   "appid": 250900,
+   "nom": "Isaac Achievement Manager",
+   "url": "https://github.com/JustMordeckai/isaac-achievement-manager",
+   "texte": "The Binding of Isaac compte 641 succès : trop pour un guide à cocher. Cet outil lit ta sauvegarde (Repentance+) et ton profil Steam, liste ce qu'il te reste à débloquer et te propose les runs à faire, dans l'ordre. Gratuit et open source (MIT), pour Windows, en français ou en anglais.",
+   "par": "JustMordeckai"
+  }
+ ]
+}
