@@ -124,9 +124,16 @@ Add-Type -AssemblyName Microsoft.VisualBasic
 $handler = New-Object System.Net.Http.HttpClientHandler
 $handler.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
 $http = New-Object System.Net.Http.HttpClient($handler)
-$http.Timeout = [TimeSpan]::FromSeconds(30)
-$null = $http.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36')
-$null = $http.DefaultRequestHeaders.TryAddWithoutValidation('Accept-Language', 'fr-FR,fr;q=0.9,en;q=0.8')
+# pages and pictures asked by the page: redirects are followed by hand (Get-Bytes) so that every hop is checked again
+$getHandler = New-Object System.Net.Http.HttpClientHandler
+$getHandler.AutomaticDecompression = $handler.AutomaticDecompression
+$getHandler.AllowAutoRedirect = $false
+$httpGet = New-Object System.Net.Http.HttpClient($getHandler)
+foreach ($c in $http, $httpGet) {
+    $c.Timeout = [TimeSpan]::FromSeconds(30)
+    $null = $c.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36')
+    $null = $c.DefaultRequestHeaders.TryAddWithoutValidation('Accept-Language', 'fr-FR,fr;q=0.9,en;q=0.8')
+}
 
 # Only these sites can be fetched through the server
 $Allowed = '^(steamcommunity\.com|api\.steampowered\.com|store\.steampowered\.com|[a-z0-9.-]+\.steamstatic\.com|[a-z0-9.-]+\.steamusercontent\.com|steamcdn-a\.akamaihd\.net|www\.youtube\.com|i\.ytimg\.com|chasseur-de-succes\.netlify\.app|raw\.githubusercontent\.com)$'
@@ -147,9 +154,29 @@ function Test-ImgAllowed([string]$u) {
     } catch { return $false }
 }
 function Get-Bytes([string]$u) {
-    $resp = $http.GetAsync($u).GetAwaiter().GetResult()
-    $bytes = $resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-    return @{ ok = $resp.IsSuccessStatusCode; bytes = $bytes }
+    # A public page may answer with a redirect to http://127.0.0.1 or to the home network: the address check
+    # made before the request must hold for every hop, so redirects are followed here (5 at most).
+    for ($hop = 0; $hop -le 5; $hop++) {
+        $resp = $httpGet.GetAsync($u).GetAwaiter().GetResult()
+        $code = [int]$resp.StatusCode
+        if ($code -ge 300 -and $code -lt 400 -and $resp.Headers.Location) {
+            $next = (New-Object Uri([Uri]$u, $resp.Headers.Location)).AbsoluteUri
+            $resp.Dispose()
+            if (-not (Test-ImgAllowed $next)) { break }
+            # Steam sends some games to their short name (/stats/239030/ -> /stats/PapersPlease?tab=achievements)
+            # and drops ?xml=1 on the way: the page then gets HTML and reads it as a private profile. Keep xml and l.
+            $from = [Uri]$u; $to = [Uri]$next
+            if ($from.Host -eq 'steamcommunity.com' -and $to.Host -eq 'steamcommunity.com' -and $from.Query -match '[?&]xml=1' -and $to.Query -notmatch '[?&]xml=') {
+                $keep = @([regex]::Matches($from.Query, '(?<=[?&])(xml|l)=[^&]*') | ForEach-Object { $_.Value }) -join '&'
+                $next += $(if ($to.Query) { '&' } else { '?' }) + $keep
+            }
+            $u = $next
+            continue
+        }
+        $bytes = $resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+        return @{ ok = $resp.IsSuccessStatusCode; bytes = $bytes }
+    }
+    return @{ ok = $false; bytes = [byte[]]@() }
 }
 function Get-Mime([byte[]]$b) {
     if ($b.Length -ge 4 -and $b[0] -eq 0x89 -and $b[1] -eq 0x50) { return 'image/png' }
@@ -261,6 +288,12 @@ function Handle($ctx) {
     $path = $req.Url.AbsolutePath
     if (-not $req.IsLocal -or ($req.Url.Host -ne 'localhost' -and $req.Url.Host -ne '127.0.0.1')) { Send-Text $ctx 403 'interdit'; return }
 
+    # the pages holding the token can't be shown inside another site's frame (a hidden frame + a fake button
+    # would make the player click in the app without knowing it)
+    if ($path -eq '/' -or $path -eq '/mini') {
+        $ctx.Response.Headers['X-Frame-Options'] = 'DENY'
+        $ctx.Response.Headers['Content-Security-Policy'] = "frame-ancestors 'none'"
+    }
     if ($path -eq '/') {
         $html = [IO.File]::ReadAllText((Join-Path $Root 'chasseur-local.html'), $Utf8).Replace('__CHASSEUR_TOKEN__', $Token)
         Send-Text $ctx 200 $html 'text/html; charset=utf-8'; return
@@ -273,9 +306,14 @@ function Handle($ctx) {
     if ($path -eq '/obs') {
         Send-Text $ctx 200 ([IO.File]::ReadAllText((Join-Path $Root 'obs\succes-overlay.html'), $Utf8)) 'text/html; charset=utf-8'; return
     }
-    # OBS overlay: only the counter, readable without the token
+    # OBS overlay: only the counter, readable without the token. The overlay page also tries the other ports
+    # (the server may have restarted on another one): those pages may read it, not any website open in the browser.
     if ($path -eq '/api/overlay-etat') {
-        $ctx.Response.Headers['Access-Control-Allow-Origin'] = '*'
+        $origin = [string]$req.Headers['Origin']
+        if ($origin -match '^http://(localhost|127\.0\.0\.1):(877[7-9]|878[0-6])$') {
+            $ctx.Response.Headers['Access-Control-Allow-Origin'] = $origin
+            $ctx.Response.Headers['Vary'] = 'Origin'
+        }
         Send-Text $ctx 200 $script:Overlay 'application/json; charset=utf-8'; return
     }
     if ($path -eq '/chasseur.ico') { Send $ctx 200 ([IO.File]::ReadAllBytes((Join-Path $Root 'chasseur.ico'))) 'image/x-icon' 'max-age=86400'; return }
@@ -475,7 +513,9 @@ function Handle($ctx) {
             $dir = Join-Path $Root "cache\videos\$v"
             New-Item -ItemType Directory -Force $dir | Out-Null
             Remove-Item (Join-Path $dir 'fini.txt') -ErrorAction SilentlyContinue
-            $ps = "& '$(Join-Path $Root 'outils\captures-video.ps1')' -Video '$v' -Temps '$temps' -Dossier '$dir' *> '$(Join-Path $dir 'journal.txt')'; Set-Content '$(Join-Path $dir 'fini.txt')' ok"
+            # paths go between single quotes: a Windows user name like O'Brien must not end the string
+            $q = { param([string]$s) "'" + $s.Replace("'", "''") + "'" }
+            $ps = "& $(& $q (Join-Path $Root 'outils\captures-video.ps1')) -Video '$v' -Temps '$temps' -Dossier $(& $q $dir) *> $(& $q (Join-Path $dir 'journal.txt')); Set-Content $(& $q (Join-Path $dir 'fini.txt')) ok"
             $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ps))
             Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc)
             Send-Text $ctx 200 'ok'

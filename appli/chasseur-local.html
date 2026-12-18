@@ -642,6 +642,11 @@ async function importGuide(f) {
 }
 async function importData(d, remplacer = false) {
   if (!d || typeof d !== "object" || !/^(a\d{1,10}|n-[a-z0-9-]{1,70})$/.test(String(d.key)) || !Array.isArray(d.guide?.succes)) { showError("Ce fichier n'est pas un guide du Chasseur de Succès."); return; }
+  // a shared guide is someone else's file: lists the guide view walks through must be lists, or it would fail at every opening
+  for (const k of ["etapes", "plan", "debut", "sources"]) if (!Array.isArray(d.guide[k])) d.guide[k] = [];
+  // achievement ids become keys of plain objects (found, detailDone): "__proto__" or "constructor" would hand back a shared object
+  d.guide.succes = d.guide.succes.filter((s) => s && typeof s === "object" && typeof s.api === "string" && s.api && !(s.api in Object.prototype));
+  if (d.soluce != null && (typeof d.soluce !== "object" || !Array.isArray(d.soluce.chapitres) || !d.soluce.chapitres.every((c) => Array.isArray(c?.etapes)))) delete d.soluce;
   const par = d.ia ? "Kammy" : d.partage?.par || "";
   const by = par ? ` (${d.ia ? "envoyé" : "partagé"} par ${par})` : "";
   const neuf = { ...sansPerso(d), importe: { par, le: Date.now(), empreinte: empreinte(d) } };
@@ -877,7 +882,10 @@ async function demanderIA(rec, btn) {
 async function biblioImport(e, btn, base = BIBLIO + "/guides", remplacer = false) {
   if (btn) { btn.disabled = true; btn.textContent = "Téléchargement…"; }
   try {
-    await importData(JSON.parse(await curl(`${base}/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`)), remplacer);
+    const d = JSON.parse(await curl(`${base}/${encodeURIComponent(e.key)}.chasseur?v=${e.le || 0}`));
+    // the file must be the guide that was offered: an update may replace without asking, so never another game's guide
+    if (d?.key !== e.key) throw new Error(`le fichier reçu n'est pas le guide de ce jeu (${String(d?.key).slice(0, 20)})`);
+    await importData(d, remplacer);
   } catch (err) {
     showError("Bibliothèque injoignable : " + (err.message || err) + ". Réessaie, ou génère le guide toi-même.");
     if (btn?.isConnected) { btn.disabled = false; btn.textContent = "📥 Utiliser ce guide"; }
@@ -1645,7 +1653,7 @@ function detailParts(r) {
       h("div", { style: "display:grid;gap:4px;min-width:0" }, quoted(e.d), full && e.medias?.length ? h("div", { class: "shots" }, ...e.medias.map(shotBtn)) : null))),
     // no AI: passages from the pages read
     ...(d.extraits || []).map((x) => h("div", { style: "display:grid;gap:4px" },
-      h("a", { href: x.url, target: "_blank", rel: "noopener", class: "log", text: "📄 " + x.titre.slice(0, 80) }),
+      h("a", { href: safeUrl(x.url), target: "_blank", rel: "noopener", class: "log", text: "📄 " + String(x.titre || "").slice(0, 80) }),
       h("div", { class: "extrait", text: x.texte }),
       full && x.medias?.length ? h("div", { class: "shots" }, ...x.medias.map(shotBtn)) : null)),
     d.extraits && !d.extraits.length ? h("span", { class: "nophoto", text: "Rien de plus trouvé dans les pages lues." }) : null,
@@ -1654,7 +1662,7 @@ function detailParts(r) {
     d.rattrapage ? h("div", { class: "catch", text: "Si raté : " + d.rattrapage }) : null,
     full ? vidBtns(d.videos) : null,
     d.doutes?.length ? h("div", { class: "log", text: "Pas sûr : " + d.doutes.join(" · ") }) : null,
-    d.sources?.length ? h("div", { class: "srcs log" }, "Sources :", ...d.sources.map((s) => h("a", { href: s.url, target: "_blank", rel: "noopener", text: s.titre.slice(0, 50) }))) : null,
+    d.sources?.length ? h("div", { class: "srcs log" }, "Sources :", ...d.sources.map((s) => h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener", text: String(s.titre || "").slice(0, 50) }))) : null,
     h("div", { class: "ach-act" },
       canDetail() ? h("button", { type: "button", onclick: () => { actOpen.add(r.api); render(); } }, "Refaire") : null,
       h("button", { type: "button", onclick: async () => { delete G.details[r.api]; if (G.detailDone) delete G.detailDone[r.api]; await saveRec(G); render(); } }, "Retirer"))));
@@ -2202,7 +2210,7 @@ function render() {
         ...shown.map((r) => { n++; const row = achRow(r, cur); row.prepend(h("span", { class: "num", text: String(n) })); row.classList.add("numbered"); return row; }));
     }),
     h("p", { class: "log", text: (G.source === "auto" ? "Guide assemblé automatiquement depuis les guides de la communauté, traduit automatiquement : en cas de doute, ouvre les sources" : G.source === "basique" ? "Liste Steam officielle seule" : G.source === "steam" ? "Guide basé sur la liste Steam officielle et les guides de la communauté" : "Guide écrit de mémoire, à recouper") + (G.guideAt ? " · généré le " + new Date(G.guideAt).toLocaleDateString("fr-FR") : "") }),
-    g.sources?.length ? h("div", { class: "srcs log" }, "Sources lues :", ...g.sources.map((s) => h("a", { href: s.url, target: "_blank", rel: "noopener", text: s.titre.slice(0, 60) }))) : null], "chrono"];
+    g.sources?.length ? h("div", { class: "srcs log" }, "Sources lues :", ...g.sources.map((s) => h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener", text: String(s.titre || "").slice(0, 60) }))) : null], "chrono"];
 
   // step-by-step walkthrough: only once asked for
   const solBusy = soluceBusy ? h("div", { class: "log" }, h("span", { class: "spinner" }), " ", h("span", { id: "sol-busy", text: soluceBusy }), "  ", h("button", { type: "button", onclick: () => ctl?.abort() }, "Arrêter")) : null;
