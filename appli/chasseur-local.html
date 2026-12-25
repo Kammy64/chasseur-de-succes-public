@@ -72,6 +72,8 @@ form.search input { flex: 1 1 240px; min-width: 0; padding: 11px 14px; border: 1
 .stats b { color: var(--ink); font-weight: 500 }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.ach[hidden], details.step[hidden] { display: none }
+.cherche-succes { flex: 1 1 200px; max-width: 320px; min-width: 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg) }
 .toolbar label { font-size: .85rem; color: var(--muted) }
 .toolbar a.btnlink { display: inline-block; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; color: inherit; text-decoration: none }
 .toolbar a.btnlink:hover { border-color: var(--gold) }
@@ -1970,12 +1972,13 @@ function merged(R = G) {
   const rows = g.succes.map((s, i) => {
     const st = steamMap.get(s.api);
     const done = !!st?.done || !!R.manual?.[s.api];
-    return { ...s, i, st, done, si: s.etape != null && order.has(s.etape) ? order.get(s.etape) : null, pct: R.pct?.[s.api] };
+    const fr = g.fr?.[s.api];
+    return { ...s, nom: fr?.nom || s.nom, desc: fr?.desc, i, st, done, si: s.etape != null && order.has(s.etape) ? order.get(s.etape) : null, pct: R.pct?.[s.api] };
   });
   // Steam achievements the guide forgot
   const inGuide = new Set(g.succes.map((s) => s.api));
   for (const a of R.steamList || []) if (!inGuide.has(a.api))
-    rows.push({ api: a.api, nom: a.name, comment: a.desc, i: 999, st: a, done: a.done || !!R.manual?.[a.api], si: null, ratable: false, conditionnel: false });
+    rows.push({ api: a.api, nom: g.fr?.[a.api]?.nom || a.name, desc: g.fr?.[a.api]?.desc, comment: g.fr?.[a.api] ? "" : a.desc, i: 999, st: a, done: a.done || !!R.manual?.[a.api], si: null, ratable: false, conditionnel: false });
   return rows;
 }
 function autoStep(rows) {
@@ -2066,7 +2069,7 @@ function achRow(r, cur, opts = {}) {
         r.pct != null ? h("span", { class: "pill p-plain", text: r.pct.toFixed(1) + " %" }) : null,
         opts.showStep && r.si != null ? h("span", { class: "pill p-gold", text: G.guide.etapes[r.si].nom }) : null,
         tick),
-      r.st?.desc ? h("div", { class: "desc", text: r.st.desc }) : null,
+      r.desc || r.st?.desc ? h("div", { class: "desc", text: r.desc || r.st.desc }) : null,
       !r.done && G.progress?.[r.api] ? progBar(G.progress[r.api]) : null,
       r.comment ? h("div", { class: "how", text: r.comment }) : null,
       full && r.medias?.length ? h("div", { class: "shots" }, ...r.medias.map((md) => md.video && safeUrl(md.video)
@@ -2078,11 +2081,34 @@ function achRow(r, cur, opts = {}) {
 }
 
 let shownKey = null;
+// search box of « Dans l'ordre de ta partie »: hides the rows whose name doesn't contain the text, no re-render (keeps the typing)
+const cherche = { q: "" };
+function filtrerChrono() {
+  const q = norm(cherche.q), box = document.getElementById("chercheSucces")?.closest(".blk-body") || document;
+  let vus = 0;
+  for (const det of box.querySelectorAll("details.step[data-fold^='chr:']")) {
+    // remember how the part was before the search, to put it back once the box is emptied
+    if (q && !("ouvertAvant" in det.dataset)) det.dataset.ouvertAvant = det.open ? "1" : "0";
+    let ici = 0;
+    for (const row of det.querySelectorAll(":scope > .ach")) {
+      const ok = q ? row.dataset.cherche?.includes(q) : !row.dataset.cache;
+      row.hidden = !ok;
+      if (ok && q) ici++;
+    }
+    if (q) { det.hidden = !ici; if (ici) det.open = true; vus += ici; }
+    else { det.hidden = false; if (det.dataset.ouvertAvant) det.open = det.dataset.ouvertAvant === "1"; delete det.dataset.ouvertAvant; }
+  }
+  const rien = box.querySelector("#chercheRien");
+  if (rien) rien.hidden = !q || vus > 0;
+}
+
 function render() {
   if (!G) return;   // back on "Mes guides" while a job was finishing
   const m = $("#guide");
   // same game redrawn (box ticked, sync every 5 s, Stream Deck…): the page and each column keep their scroll
   const keep = shownKey === G.key && !m.hidden ? { y: scrollY, zs: [...m.querySelectorAll(".zone")].map((z) => [z.dataset.zone, z.scrollTop]) } : null;
+  if (shownKey !== G.key) cherche.q = "";
+  const tapait = document.activeElement?.id === "chercheSucces" ? document.activeElement.selectionStart : null;
   shownKey = G.key;
   m.hidden = false;
   if (!G.guide) { renderNoGuide(); return; }
@@ -2189,17 +2215,26 @@ function render() {
   B.chrono = ["Dans l'ordre de ta partie", ordered.length ? `${ordered.length} à obtenir` : "100 %", [
     h("div", { class: "toolbar" },
       h("h2", { text: ordered.length ? `${ordered.length} succès à obtenir` : "100 % ! Tous les succès sont obtenus." }),
-      cur != null ? h("button", { type: "button", onclick: () => document.getElementById("cur-step")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "▶ Aller à mon étape") : null),
+      cur != null ? h("button", { type: "button", onclick: () => document.getElementById("cur-step")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "▶ Aller à mon étape") : null,
+      h("input", { type: "search", id: "chercheSucces", class: "cherche-succes", placeholder: "🔎 Chercher un succès…", title: "Nom ou début de nom (français ou anglais)", value: cherche.q,
+        oninput: (e) => { cherche.q = e.target.value; filtrerChrono(); }, onkeydown: (e) => { if (e.key === "Escape") { e.target.value = cherche.q = ""; filtrerChrono(); } } })),
+    h("p", { class: "log", id: "chercheRien", hidden: true, text: "Aucun succès ne correspond." }),
     ...groups.map((gr) => {
       const list = rows.filter((r) => r.si === gr.si);
       if (!list.length) return null;
       const d = list.filter((r) => r.done).length;
       const isCur = gr.si != null && gr.si === cur;
-      const shown = list.filter((r) => !(G.hideDone && r.done));
       return h("details", { class: "step" + (isCur ? " current" : ""), "data-fold": "chr:" + gr.nom, id: isCur ? "cur-step" : null, open: d < list.length },
         h("summary", {}, h("div", { class: "step-head" + (isCur ? " current" : "") },
           h("h3", { text: (isCur ? "▶ " : "") + gr.nom }), h("span", { class: "log", text: `${d}/${list.length}` }))),
-        ...shown.map((r) => { n++; const row = achRow(r, cur); row.prepend(h("span", { class: "num", text: String(n) })); row.classList.add("numbered"); return row; }));
+        // every row is built (a search also finds hidden done ones); hidden ones get no number
+        ...list.map((r) => {
+          const row = achRow(r, cur), cache = !!(G.hideDone && r.done);
+          if (!cache) { n++; row.prepend(h("span", { class: "num", text: String(n) })); row.classList.add("numbered"); }
+          row.dataset.cherche = norm([r.nom, r.st?.name, r.api].filter(Boolean).join(" "));
+          if (cache) { row.dataset.cache = "1"; row.hidden = true; }
+          return row;
+        }));
     }),
     h("p", { class: "log", text: (G.source === "auto" ? "Guide assemblé automatiquement depuis les guides de la communauté, traduit automatiquement : en cas de doute, ouvre les sources" : G.source === "basique" ? "Liste Steam officielle seule" : G.source === "steam" ? "Guide basé sur la liste Steam officielle et les guides de la communauté" : "Guide écrit de mémoire, à recouper") + (G.guideAt ? " · généré le " + new Date(G.guideAt).toLocaleDateString("fr-FR") : "") }),
     g.sources?.length ? h("div", { class: "srcs log" }, "Sources lues :", ...g.sources.map((s) => h("a", { href: s.url, target: "_blank", rel: "noopener", text: s.titre.slice(0, 60) }))) : null], "chrono"];
@@ -2242,6 +2277,8 @@ function render() {
   wireLayout(lay);
   applyFolds(lay);
   m.replaceChildren(lay);
+  if (cherche.q) filtrerChrono();
+  if (tapait != null) { const c = document.getElementById("chercheSucces"); if (c) { c.focus(); c.setSelectionRange(tapait, tapait); } }
   if (keep) {
     scrollTo(0, keep.y);
     for (const [k, t] of keep.zs) { const z = m.querySelector(`.zone[data-zone="${k}"]`); if (z) z.scrollTop = t; }
@@ -2490,14 +2527,22 @@ function lirePageWeb(html, url) {
 }
 
 // ---- 2. Finding the sources ----
-async function chercherGuidesSteam(appid) {
+// a guide for another episode posted on this game's page ("Blasphemous 2" guide on Blasphemous): game name followed by a number the game doesn't have
+function autreEpisode(titre, jeu) {
+  const n = norm(jeu), t = " " + norm(titre) + " ";
+  if (!n) return false;
+  const i = t.indexOf(" " + n + " ");
+  if (i < 0) return false;
+  return /^(?:\d{1,2}|ii|iii|iv|vi|zero)$/.test(t.slice(i + n.length + 2).split(" ")[0]);
+}
+async function chercherGuidesSteam(appid, jeu = "") {
   const vus = new Map();
   for (const q of ["achievement", "100%", "walkthrough"]) {
     const liste = await listeGuidesSteam(appid, q).catch(() => []);
     let rang = 0;
     for (const { id, titre } of liste) {
       rang++;
-      if (vus.has(id) || MOT.langueEtrangere.test(titre)) continue;
+      if (vus.has(id) || MOT.langueEtrangere.test(titre) || autreEpisode(titre, jeu)) continue;
       vus.set(id, { id, titre, rang, q });
     }
     if (steamMasque) { logBusy(STEAM_MASQUE); break; }
@@ -3022,7 +3067,7 @@ async function soluceParIA(sources, notes, achs, succes, onEtape) {
   }
   if (!source) return null;
   const parts = []; let cur = "";
-  for (const l of txt.slice(0, 80000).split("\n")) {
+  for (const l of txt.slice(0, 320000).split("\n")) {   // big 100 % guides run to ~300k chars: cutting at 80k lost the second half of the game
     if ((cur.length > 16000 && /^#/.test(l)) || cur.length > 22000) { parts.push(cur); cur = ""; }
     cur += l + "\n";
   }
@@ -3142,7 +3187,7 @@ async function construireGuide(rec, onEtape = () => {}) {
 
   // sources
   onEtape("Recherche des guides de la communauté Steam…");
-  const guides = await chercherGuidesSteam(rec.appid);
+  const guides = await chercherGuidesSteam(rec.appid, jeuEn);
   const sources = [];
   for (const g of guides) {
     onEtape("Lecture du guide Steam « " + g.titre.slice(0, 60) + " »…");
@@ -3153,9 +3198,9 @@ async function construireGuide(rec, onEtape = () => {}) {
   let nWeb = 0;
   for (const r of web) {
     if (nWeb >= 2) break;
-    if (sources.some((s) => memePage(s.url, r.url)) || /steamcommunity\.com\/(app|id|profiles)\//.test(r.url)) continue;
+    if (sources.some((s) => memePage(s.url, r.url)) || /steamcommunity\.com\/(app|id|profiles)\//.test(r.url) || autreEpisode(r.titre, jeuEn)) continue;
     onEtape("Lecture : " + r.url.replace(/^https:\/\/(www\.)?/, "").slice(0, 70));
-    try { sources.push(await lireUrl(r.url)); nWeb++; } catch {}
+    try { const s = await lireUrl(r.url); if (!autreEpisode(s.titre, jeuEn)) { sources.push(s); nWeb++; } } catch {}
   }
   // PowerPyx: the trophy guide (each achievement explained) and, for story games, one walkthrough page per chapter
   // with every collectible: read together as one source whose big headings are the chapters
@@ -3521,7 +3566,7 @@ async function compteSetup() {
 }
 
 /* ---------- new version on GitHub: a banner on the home page (checked at most once a day) ---------- */
-const VERSION_APP = "4.3";
+const VERSION_APP = "4.4";
 async function verifierMaj() {
   const plusRecente = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   let der = null;

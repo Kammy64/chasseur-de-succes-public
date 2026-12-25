@@ -109,14 +109,22 @@ function lirePageWeb(html, url) {
 }
 
 // ---- 2. Finding the sources ----
-async function chercherGuidesSteam(appid) {
+// a guide for another episode posted on this game's page ("Blasphemous 2" guide on Blasphemous): game name followed by a number the game doesn't have
+function autreEpisode(titre, jeu) {
+  const n = norm(jeu), t = " " + norm(titre) + " ";
+  if (!n) return false;
+  const i = t.indexOf(" " + n + " ");
+  if (i < 0) return false;
+  return /^(?:\d{1,2}|ii|iii|iv|vi|zero)$/.test(t.slice(i + n.length + 2).split(" ")[0]);
+}
+async function chercherGuidesSteam(appid, jeu = "") {
   const vus = new Map();
   for (const q of ["achievement", "100%", "walkthrough"]) {
     const liste = await listeGuidesSteam(appid, q).catch(() => []);
     let rang = 0;
     for (const { id, titre } of liste) {
       rang++;
-      if (vus.has(id) || MOT.langueEtrangere.test(titre)) continue;
+      if (vus.has(id) || MOT.langueEtrangere.test(titre) || autreEpisode(titre, jeu)) continue;
       vus.set(id, { id, titre, rang, q });
     }
     if (steamMasque) { logBusy(STEAM_MASQUE); break; }
@@ -641,7 +649,7 @@ async function soluceParIA(sources, notes, achs, succes, onEtape) {
   }
   if (!source) return null;
   const parts = []; let cur = "";
-  for (const l of txt.slice(0, 80000).split("\n")) {
+  for (const l of txt.slice(0, 320000).split("\n")) {   // big 100 % guides run to ~300k chars: cutting at 80k lost the second half of the game
     if ((cur.length > 16000 && /^#/.test(l)) || cur.length > 22000) { parts.push(cur); cur = ""; }
     cur += l + "\n";
   }
@@ -761,7 +769,7 @@ async function construireGuide(rec, onEtape = () => {}) {
 
   // sources
   onEtape("Recherche des guides de la communauté Steam…");
-  const guides = await chercherGuidesSteam(rec.appid);
+  const guides = await chercherGuidesSteam(rec.appid, jeuEn);
   const sources = [];
   for (const g of guides) {
     onEtape("Lecture du guide Steam « " + g.titre.slice(0, 60) + " »…");
@@ -772,9 +780,9 @@ async function construireGuide(rec, onEtape = () => {}) {
   let nWeb = 0;
   for (const r of web) {
     if (nWeb >= 2) break;
-    if (sources.some((s) => memePage(s.url, r.url)) || /steamcommunity\.com\/(app|id|profiles)\//.test(r.url)) continue;
+    if (sources.some((s) => memePage(s.url, r.url)) || /steamcommunity\.com\/(app|id|profiles)\//.test(r.url) || autreEpisode(r.titre, jeuEn)) continue;
     onEtape("Lecture : " + r.url.replace(/^https:\/\/(www\.)?/, "").slice(0, 70));
-    try { sources.push(await lireUrl(r.url)); nWeb++; } catch {}
+    try { const s = await lireUrl(r.url); if (!autreEpisode(s.titre, jeuEn)) { sources.push(s); nWeb++; } } catch {}
   }
   // PowerPyx: the trophy guide (each achievement explained) and, for story games, one walkthrough page per chapter
   // with every collectible: read together as one source whose big headings are the chapters

@@ -51,6 +51,49 @@ public class ChasseurWin {
     public static void Pin(IntPtr h, int x, int y, int w, int hh, bool top) { SetWindowPos(h, new IntPtr(top ? -1 : 0), x, y, w, hh, 0x0040); }
     public static void Close(IntPtr h) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 }
+// Steam's local achievement cache (appcache\stats\*.bin, binary KeyValues): unlocked api names (lower case) -> unlock time
+public class ChasseurKV {
+    static object Obj(byte[] b, ref int i, int depth) {
+        var o = new System.Collections.Generic.Dictionary<string, object>();
+        while (i < b.Length) {
+            int t = b[i++];
+            if (t == 8 || t == 11) return o;
+            string k = Str(b, ref i);
+            if (t == 0) o[k] = depth > 30 ? new System.Collections.Generic.Dictionary<string, object>() : Obj(b, ref i, depth + 1);
+            else if (t == 1) o[k] = Str(b, ref i);
+            else if (t == 2 || t == 4 || t == 6) { o[k] = (long)BitConverter.ToInt32(b, i); i += 4; }
+            else if (t == 3) { o[k] = (double)BitConverter.ToSingle(b, i); i += 4; }
+            else if (t == 7 || t == 10) { o[k] = BitConverter.ToInt64(b, i); i += 8; }
+            else throw new Exception("format inconnu");
+        }
+        return o;
+    }
+    static string Str(byte[] b, ref int i) { int e = Array.IndexOf(b, (byte)0, i); if (e < 0) e = b.Length; var s = Encoding.UTF8.GetString(b, i, e - i); i = e + 1; return s; }
+    static System.Collections.Generic.Dictionary<string, object> D(object o, string k) {
+        var d = o as System.Collections.Generic.Dictionary<string, object>; object v;
+        return d != null && d.TryGetValue(k, out v) ? v as System.Collections.Generic.Dictionary<string, object> : null;
+    }
+    public static System.Collections.Generic.Dictionary<string, long> Done(string schemaPath, string userPath, string appid) {
+        var res = new System.Collections.Generic.Dictionary<string, long>();
+        if (!System.IO.File.Exists(schemaPath) || !System.IO.File.Exists(userPath)) return res;
+        int i = 0; var sb = System.IO.File.ReadAllBytes(schemaPath); var schema = D(D(Obj(sb, ref i, 0), appid), "stats");
+        i = 0; var ub = System.IO.File.ReadAllBytes(userPath); var user = D(Obj(ub, ref i, 0), "cache");
+        if (schema == null || user == null) return res;
+        foreach (var kv in schema) {
+            var bits = D(kv.Value, "bits"); var u = D(user, kv.Key);
+            if (bits == null || u == null || !u.ContainsKey("data")) continue;
+            long data = Convert.ToInt64(u["data"]) & 0xFFFFFFFFL; var times = D(u, "AchievementTimes");
+            foreach (var bk in bits) {
+                int n; if (!int.TryParse(bk.Key, out n) || ((data >> n) & 1) == 0) continue;
+                var a = bk.Value as System.Collections.Generic.Dictionary<string, object>; object nm;
+                if (a == null || !a.TryGetValue("name", out nm) || nm == null) continue;
+                object tm; long when = times != null && times.TryGetValue(bk.Key, out tm) ? Convert.ToInt64(tm) : 0;
+                res[nm.ToString().ToLower()] = when;
+            }
+        }
+        return res;
+    }
+}
 "@
 
 # One launch at a time: a double click or two quick clicks must not open two windows
@@ -108,6 +151,40 @@ function Watch-Game {
     $script:LastGame = $id
 }
 $Overlay = '{}'
+$OverlayPageAt = [DateTime]::MinValue   # last time an open page sent the counter itself
+$OverlayFeed = @{ appid = 0; mtime = $null; list = $null; done = $null; dernier = $null }
+# No window needed for OBS: every 10 s, if the running game has a guide, the server reads Steam's local cache and
+# updates the counter (+ « Succès débloqué ! » for new ones). An open page on that guide does it instead (it also saves the guide).
+function Feed-Overlay {
+    $id = [int](Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name RunningAppID -ErrorAction SilentlyContinue).RunningAppID
+    if ($id -le 0) { $script:OverlayFeed.appid = 0; return }
+    if (((Get-Date) - $script:OverlayPageAt).TotalSeconds -lt 40) { $script:OverlayFeed.appid = 0; return }
+    $f = Join-Path $Guides "a$id.json"
+    if (-not (Test-Path $f)) { return }
+    $o = $script:OverlayFeed
+    if ($o.appid -ne $id) { $o.appid = $id; $o.mtime = $null; $o.done = $null; $o.dernier = $null }
+    $mt = (Get-Item $f).LastWriteTimeUtc
+    if ($o.mtime -ne $mt) {
+        Add-Type -AssemblyName System.Web.Extensions
+        $js = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue
+        $g = $js.DeserializeObject([IO.File]::ReadAllText($f, $Utf8))
+        $o.list = @($g['steamList']); $o.jeu = [string]$g['name']; $o.mtime = $mt
+    }
+    if (-not $o.list.Count) { return }
+    $steam = ((Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue).SteamPath) -replace '/', '\'
+    $acc = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam\ActiveProcess' -Name ActiveUser -ErrorAction SilentlyContinue).ActiveUser
+    $loc = @{}
+    if ($steam -and $acc) { try { $loc = [ChasseurKV]::Done("$steam\appcache\stats\UserGameStatsSchema_$id.bin", "$steam\appcache\stats\UserGameStats_${acc}_$id.bin", "$id") } catch {} }
+    $now = @{}
+    foreach ($a in $o.list) { $api = ([string]$a['api']).ToLower(); if ($a['done'] -or $loc.ContainsKey($api)) { $now[$api] = $a } }
+    if ($null -ne $o.done) {
+        $new = @($now.Keys | Where-Object { -not $o.done.ContainsKey($_) })
+        if ($new.Count) { $a = $now[$new[-1]]; $o.dernier = @{ nom = [string]$a['name']; icon = [string]$a['icon']; at = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() } }
+    }
+    $o.done = $now
+    $d = @{ appid = $id; jeu = $o.jeu; fait = $now.Count; total = $o.list.Count; dernier = $o.dernier; maj = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+    $script:Overlay = ConvertTo-Json -InputObject $d -Compress -Depth 4
+}
 
 # Already running: just open a window
 $Busy = @(Get-NetTCPConnection -State Listen -LocalPort $Ports -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort -Unique)
@@ -462,6 +539,7 @@ function Handle($ctx) {
             $d = (New-Object IO.StreamReader($req.InputStream, $Utf8)).ReadToEnd() | ConvertFrom-Json
             $d | Add-Member -NotePropertyName maj -NotePropertyValue ([DateTimeOffset]::Now.ToUnixTimeMilliseconds()) -Force
             $script:Overlay = ConvertTo-Json -InputObject $d -Compress -Depth 4
+            $script:OverlayPageAt = Get-Date
             Send-Text $ctx 200 'ok'
         }
         '/api/captures' {
@@ -541,10 +619,10 @@ while ($L.IsListening) {
     $async = $L.BeginGetContext($null, $null)
     while (-not $async.AsyncWaitHandle.WaitOne(10000)) {
         if (-not $Veille -and ((Get-Date) - $last).TotalMinutes -gt 10) { $L.Stop(); exit }
-        try { Watch-Game } catch {}; $watched = Get-Date
+        try { Watch-Game } catch {}; try { Feed-Overlay } catch {}; $watched = Get-Date
     }
     $ctx = $L.EndGetContext($async)
     $last = Get-Date
     try { Handle $ctx } catch { try { Send-Text $ctx 500 $_.Exception.Message } catch {} }
-    if (((Get-Date) - $watched).TotalSeconds -gt 10) { try { Watch-Game } catch {}; $watched = Get-Date }
+    if (((Get-Date) - $watched).TotalSeconds -gt 10) { try { Watch-Game } catch {}; try { Feed-Overlay } catch {}; $watched = Get-Date }
 }

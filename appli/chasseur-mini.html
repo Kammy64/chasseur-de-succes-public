@@ -182,11 +182,11 @@ function merged() {
   // ticked by hand (here, main window, phone) counts too, until Steam confirms it
   const rows = g.succes.map((s, i) => {
     const st = steamMap.get(s.api);
-    return { ...s, i, st, done: !!st?.done || !!G.manual?.[s.api], si: s.etape != null && order.has(s.etape) ? order.get(s.etape) : null };
+    return { ...s, nom: g.fr?.[s.api]?.nom || s.nom, i, st, done: !!st?.done || !!G.manual?.[s.api], si: s.etape != null && order.has(s.etape) ? order.get(s.etape) : null };
   });
   const inGuide = new Set(g.succes.map((s) => s.api));
   for (const a of G.steamList || []) if (!inGuide.has(a.api))
-    rows.push({ api: a.api, nom: a.name, comment: a.desc, i: 999, st: a, done: a.done || !!G.manual?.[a.api], si: null, ratable: false, conditionnel: false });
+    rows.push({ api: a.api, nom: g.fr?.[a.api]?.nom || a.name, comment: g.fr?.[a.api]?.desc || a.desc, i: 999, st: a, done: a.done || !!G.manual?.[a.api], si: null, ratable: false, conditionnel: false });
   return rows;
 }
 function autoStep(rows) { let best = -1; for (const r of rows) if (r.done && r.si != null && r.si > best) best = r.si; return Math.max(best, 0); }
