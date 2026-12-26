@@ -1,0 +1,52 @@
+name: Release
+
+# Once a release is published (installer and zip uploaded by hand as today), this workflow:
+# - checks that the tag (vMAJOR.MINOR.PATCH) carries the version written in the app, LISEZ-MOI.txt and README.md;
+# - adds SHA256SUMS.txt, the SHA-256 of every file of the release, so anyone can check a download
+#   (PowerShell: Get-FileHash .\fichier.exe), and so the hashes can be quoted to an antivirus vendor.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing release (e.g. v4.4.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  checksums:
+    name: Version et SHA256SUMS.txt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload SHA256SUMS.txt to the release
+    env:
+      # set only by people who can publish a release or run this workflow; passed through env, never pasted into a script
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: Le tag correspond au numéro de version
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::warning::tag $TAG : vMAJEUR.MINEUR.CORRECTIF (ex. v4.4.0) est recommandé" ;;
+          esac
+          node .github/scripts/check-version.mjs "$TAG"
+      - name: SHA256SUMS.txt
+        run: |
+          mkdir release && cd release
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS.txt
+          if [ -z "$(ls -A)" ]; then echo "::warning::la release $TAG n'a aucun fichier"; exit 0; fi
+          sha256sum -- * > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          gh release upload "$TAG" ../SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
