@@ -8,6 +8,12 @@ $Root = $PSScriptRoot
 $Guides = Join-Path $Root 'guides'
 $Cache = Join-Path $Root 'cache\local'
 New-Item -ItemType Directory -Force $Guides, $Cache | Out-Null
+# pictures not shown for 30 days are removed (showing one refreshes its date, see /api/img), also those of cache\ itself
+try {
+    $limite = (Get-Date).AddDays(-30)
+    Get-ChildItem $Cache, (Join-Path $Root 'cache') -Filter '*.img' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt $limite } | Remove-Item -Force -ErrorAction SilentlyContinue
+} catch {}
 $Ports = 8777..8786   # the first free one is used
 $Url = $null
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -393,6 +399,8 @@ function Handle($ctx) {
                 if (-not $r.ok -or $r.bytes.Length -lt 100) { Send-Text $ctx 404 'image introuvable'; return }
                 [IO.File]::WriteAllBytes($f, $r.bytes)
             }
+            $fi = Get-Item -LiteralPath $f
+            if ($fi.LastWriteTime -lt (Get-Date).AddDays(-7)) { try { $fi.LastWriteTime = Get-Date } catch {} }   # still in use: kept by the cleanup
             $b = [IO.File]::ReadAllBytes($f)
             Send $ctx 200 $b (Get-Mime $b) 'max-age=86400'
         }
@@ -426,12 +434,7 @@ function Handle($ctx) {
             Send-Json $ctx @{ choisi = $(if ($c) { [string]$c.id64 } else { $null }); comptes = $l }
         }
         '/api/guides' {
-            $out = foreach ($f in Get-ChildItem -Path $Guides -Filter '*.json') {
-                try {
-                    $d = [IO.File]::ReadAllText($f.FullName, $Utf8) | ConvertFrom-Json
-                    [pscustomobject]@{ key = $f.BaseName; name = $d.name; appid = $d.appid; logo = $d.logo; categorie = $d.categorie; updated = $d.updated }
-                } catch {}
-            }
+            $out = foreach ($f in Get-ChildItem -Path $Guides -Filter '*.json') { try { Get-Resume $f } catch {} }
             Send-Json $ctx @($out)
         }
         '/api/categories' {
@@ -459,6 +462,10 @@ function Handle($ctx) {
                 catch { [IO.File]::WriteAllText($f, $body, $Utf8); Remove-Item $tmp -ErrorAction SilentlyContinue }
                 Send-Text $ctx 200 'ok'
             } elseif (Test-Path $f) {
+                if ($q['apres'] -match '^\d{1,15}$') {
+                    $u = $null; try { $u = (Get-Resume (Get-Item -LiteralPath $f)).updated } catch {}
+                    if ($u -and [double]$u -le [double]$q['apres']) { Send $ctx 204 ([byte[]]@()) 'text/plain'; return }
+                }
                 Send $ctx 200 ([IO.File]::ReadAllBytes($f)) 'application/json; charset=utf-8'
             } else { Send-Text $ctx 404 'guide introuvable' }
         }

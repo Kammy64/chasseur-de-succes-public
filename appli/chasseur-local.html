@@ -853,6 +853,18 @@ function offreKammy() {
   })().catch((err) => console.warn("guide de Kammy", err));
   return box;
 }
+// a guide that is on the website (library or Kammy's): link to its page, where players report mistakes (answered by the AI factory)
+function lienSignaler() {
+  const box = h("div"), rec = G;
+  if (!rec?.importe) return box;
+  (async () => {
+    const e = (await biblioIndex().catch(() => [])).find((x) => x.key === rec.key) || (await iaIndex().catch(() => [])).find((x) => x.key === rec.key);
+    if (!e || G !== rec || !box.isConnected) return;
+    box.replaceChildren(h("div", { class: "toolbar" }, h("a", { class: "btnlink", href: `https://chasseurdesucces.fr/guide.html?jeu=${encodeURIComponent(rec.key)}#signaler`,
+      target: "_blank", rel: "noopener", text: "⚠️ Signaler une erreur dans ce guide ↗" })));
+  })().catch(() => {});
+  return box;
+}
 // « ask Kammy » box: before the request (button) or after it (date); requests are received by hand, hence the warning
 const AVERT_DEMANDE = "⚠️ Chaque demande doit être réceptionnée manuellement. La prise en compte de votre guide peut occasionnellement prendre plusieurs heures.";
 function banniereDemande(rec, le) {
@@ -2196,7 +2208,7 @@ function render() {
   const B = {};
   const hd = gameHeader(rows);
   const nDone = rows.filter((r) => r.done).length;
-  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes, offreKammy()], ""];
+  B.head = ["Le jeu", `${G.name} · ${nDone}/${rows.length} succès`, [...hd.childNodes, offreKammy(), lienSignaler()], ""];
   B.etat = ["Où j'en suis", checkTxt, [
     h("div", { class: "toolbar" }, stepSel ? h("label", { for: "stepSel", text: "Étape :" }) : null, stepSel),
     h("div", { class: "toolbar" }, h("span", { class: "log", text: checkTxt }),
@@ -6031,7 +6043,8 @@ window.chasseurTest = () => ({ G, actOpen, detailBusy, listeGuidesSteam, steamMa
 // the in-game mini window or the Stream Deck may have saved this guide meanwhile: take its version (on focus and every 5 s)
 async function syncFromDisk() {
   if (!full || !G?.key || jobBusy || soluceBusy || detailBusy.size || dragKey) return;
-  const d = await loadRec(G.key).catch(() => null);
+  const r = await api(`/api/guide?key=${encodeURIComponent(G.key)}&apres=${G.updated || 0}`).catch(() => null);
+  const d = r && r.status === 200 ? await r.json().catch(() => null) : null;
   if (d && G && d.key === G.key && (d.updated || 0) > (G.updated || 0)) {
     const before = JSON.stringify(G.soluceDone || {});
     G = d; render();
