@@ -260,6 +260,7 @@ details.intro > summary:hover .intro-tog::after { border-color: var(--gold) }
 .sol-step .d q { font: .85rem var(--f-mono); quotes: "« " " »"; background: var(--cond-soft); color: var(--cond); padding: 1px 5px; border-radius: 4px }
 .sol-step .n { font-size: .86rem; color: var(--danger) }
 .sol-step.done { opacity: .45 }
+::highlight(sol-trouve) { background: #e8833a; color: #fff }
 .sol-step.done .nm { text-decoration: line-through }
 .sol-step.next { background: var(--gold-soft); box-shadow: 0 0 0 1px var(--gold) }
 .p-log { background: var(--ok-soft); color: var(--ok) }
@@ -1575,10 +1576,10 @@ function soluceBody() {
         h("input", { type: "checkbox", checked: !!done[id], onchange: async (ev) => {
           if (ev.target.checked) done[id] = 1; else delete done[id];
           markNext();
-          // ticked: the list moves down a little, to the next box still to do after this one
+          // ticked with the mouse: the page stays still (user's choice), only the next box's chapter opens
           if (ev.target.checked) {
             const i = steps.findIndex((x) => x.id === id), nx = steps.slice(i + 1).find((x) => !done[x.id]);
-            if (nx) { nx.c.el.open = true; scrollNear(nx.el); }
+            if (nx) nx.c.el.open = true;
           }
           await saveRec(G);
         } }),
@@ -1587,8 +1588,10 @@ function soluceBody() {
           quoted(e.d), e.n ? h("span", { class: "n", text: "⚠ " + e.n }) : null,
           e.vid && e.t != null ? h("button", { type: "button", class: "lnk", onclick: (ev) => { ev.preventDefault(); playVideo({ id: e.vid, titre: G.soluce.sourceTitre || "Vidéo" }, e.t); } }, `▶ Voir dans la vidéo à ${fmtT(e.t)}`) : null,
           full && e.medias?.length ? h("div", { class: "shots" }, ...e.medias.map((md) => { const b = h("button", { class: "shot", type: "button", title: "Agrandir", onclick: (ev) => { ev.preventDefault(); zoom(ev.currentTarget.querySelector("img")); } }); b.append(md.frame ? frameImg(md.frame.v, md.frame.s) : shotImg(md.url, b)); return b; })) : null));
+      el.dataset.cherche = norm([e.nom, e.d, e.n].filter(Boolean).join(" "));
       det.append(el); steps.push({ id, el, c: cc });
     });
+    det.dataset.cherche = norm([c.nom, c.resume].filter(Boolean).join(" "));
     return det;
   });
   const first = markNext();
@@ -1598,8 +1601,11 @@ function soluceBody() {
     h("div", { class: "toolbar" }, count,
       h("button", { type: "button", onclick: () => { const n = markNext(); if (!n) return; n.c.el.open = true; scrollNear(n.el); } }, "▶ Prochaine étape"),
       h("button", { type: "button", title: "Choisis une touche du clavier qui coche l'étape suivante, même pendant que tu joues", onclick: raccourcisPanel }, "⌨ Raccourci clavier"),
+      h("input", { type: "search", id: "chercheSoluce", class: "cherche-succes", placeholder: "🔎 Chercher dans la soluce…", title: "Un nom, un objet, un lieu… (Échap pour effacer)", value: solCherche.q,
+        oninput: (e) => { solCherche.q = e.target.value; filtrerSoluce(); }, onkeydown: (e) => { if (e.key === "Escape") { e.target.value = solCherche.q = ""; filtrerSoluce(); } } }),
       sample && S.longue && !soluceBusy && S.chapitres.some((c) => !c.fait) ? h("button", { type: "button", class: "primary", onclick: () => generateSoluceLongue(true) }, `▶ Continuer la soluce (${S.chapitres.filter((c) => c.fait).length}/${S.chapitres.length} chapitres)`) : null,
       sample && !soluceBusy ? h("button", { type: "button", onclick: (e) => armed(e.currentTarget, "Confirmer : refaire (tes cases seront décochées)", S.longue ? () => generateSoluceLongue(false) : generateSoluce) }, "🔄 Regénérer la soluce") : null),
+    h("p", { class: "log", id: "chercheSolInfo", hidden: true, style: "margin:0" }),
     // folds once read; kept folded for this game
     S.avant.length ? h("details", { class: "banner danger fold-box", open: !G.avantFolded || null,
         ontoggle: (e) => { const f = !e.currentTarget.open; if (!!G.avantFolded !== f) { G.avantFolded = f; saveRec(G); } } },
@@ -1801,7 +1807,9 @@ function playVideo(v, start) {
   const close = () => box.remove();
   const box = h("div", { class: "lightbox", role: "dialog", "aria-label": "Vidéo", tabindex: "-1", onclick: (e) => { if (e.target === box) close(); }, onkeydown: (e) => { if (e.key === "Escape") close(); } },
     h("div", { class: "player" },
-      h("iframe", { src: `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0${start ? "&start=" + (start | 0) : ""}`, title: v.titre, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "" }),
+      h("iframe", { src: `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0${start ? "&start=" + (start | 0) : ""}`, title: v.titre, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "",
+        // YouTube refuses to play (error 153) when the page sends no referrer, which the Claude window does by default
+        referrerpolicy: "strict-origin-when-cross-origin" }),
       h("div", { class: "row log" },
         h("span", { text: v.titre }),
         h("span", {}, h("a", { href: url, target: "_blank", rel: "noopener", text: "Ouvrir sur YouTube ↗" }), "  ", h("button", { type: "button", onclick: close }, "Fermer")))));
@@ -2102,13 +2110,55 @@ function filtrerChrono() {
   if (rien) rien.hidden = !q || vus > 0;
 }
 
+// search box of the walkthrough: same idea on the steps' text (a name, an object, a place…), words found are highlighted
+const solCherche = { q: "" };
+function surligner(els, q) {
+  if (!window.CSS?.highlights) return;
+  const ranges = [];
+  if (q) for (const el of els) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) {
+      // one char -> one char, so the positions stay the same as in the text
+      const s = [...t.data].map((c) => { const x = c.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")[0] || " "; return /[a-z0-9]/.test(x) ? x : " "; }).join("");
+      if (s.length !== t.data.length) continue;
+      for (let i = s.indexOf(q); i >= 0; i = s.indexOf(q, i + q.length)) { const r = new Range(); r.setStart(t, i); r.setEnd(t, i + q.length); ranges.push(r); }
+    }
+  }
+  if (ranges.length) CSS.highlights.set("sol-trouve", new Highlight(...ranges)); else CSS.highlights.delete("sol-trouve");
+}
+function filtrerSoluce() {
+  const q = norm(solCherche.q), box = document.getElementById("chercheSoluce")?.closest(".blk-body");
+  if (!box) return;
+  let vus = 0;
+  const trouves = [];
+  for (const b of box.querySelectorAll(":scope > .fold-box")) b.hidden = !!q;
+  for (const det of box.querySelectorAll("details.sol-ep")) {
+    if (q && !("ouvertAvant" in det.dataset)) det.dataset.ouvertAvant = det.open ? "1" : "0";
+    let ici = 0;
+    for (const z of det.querySelectorAll(":scope > .sol-zone, :scope > .log, :scope > .nophoto")) z.hidden = !!q;
+    for (const st of det.querySelectorAll(":scope > .sol-step")) {
+      const ok = !q || st.dataset.cherche?.includes(q);
+      st.hidden = !ok;
+      if (ok && q) { ici++; trouves.push(st); }
+    }
+    // the chapter's name matches: all its steps stay shown
+    if (q && !ici && det.dataset.cherche?.includes(q)) for (const st of det.querySelectorAll(":scope > .sol-step")) { st.hidden = false; ici++; }
+    if (q) { det.hidden = !ici; if (ici) det.open = true; vus += ici; }
+    else { det.hidden = false; if (det.dataset.ouvertAvant) det.open = det.dataset.ouvertAvant === "1"; delete det.dataset.ouvertAvant; }
+  }
+  const info = box.querySelector("#chercheSolInfo");
+  if (info) { info.hidden = !q; info.textContent = vus ? `${vus} étape${vus > 1 ? "s" : ""} trouvée${vus > 1 ? "s" : ""}` : `Aucune étape ne parle de « ${solCherche.q.trim()} ».`; }
+  surligner(trouves, q);
+}
+
 function render() {
   if (!G) return;   // back on "Mes guides" while a job was finishing
   const m = $("#guide");
   // same game redrawn (box ticked, sync every 5 s, Stream Deck…): the page and each column keep their scroll
   const keep = shownKey === G.key && !m.hidden ? { y: scrollY, zs: [...m.querySelectorAll(".zone")].map((z) => [z.dataset.zone, z.scrollTop]) } : null;
-  if (shownKey !== G.key) cherche.q = "";
-  const tapait = document.activeElement?.id === "chercheSucces" ? document.activeElement.selectionStart : null;
+  if (shownKey !== G.key) cherche.q = solCherche.q = "";
+  const tapId = ["chercheSucces", "chercheSoluce"].includes(document.activeElement?.id) ? document.activeElement.id : null;
+  const tapait = tapId ? document.activeElement.selectionStart : null;
   shownKey = G.key;
   m.hidden = false;
   if (!G.guide) { renderNoGuide(); return; }
@@ -2278,7 +2328,8 @@ function render() {
   applyFolds(lay);
   m.replaceChildren(lay);
   if (cherche.q) filtrerChrono();
-  if (tapait != null) { const c = document.getElementById("chercheSucces"); if (c) { c.focus(); c.setSelectionRange(tapait, tapait); } }
+  if (solCherche.q) filtrerSoluce(); else surligner([], "");
+  if (tapait != null) { const c = document.getElementById(tapId); if (c) { c.focus(); c.setSelectionRange(tapait, tapait); } }
   if (keep) {
     scrollTo(0, keep.y);
     for (const [k, t] of keep.zs) { const z = m.querySelector(`.zone[data-zone="${k}"]`); if (z) z.scrollTop = t; }
@@ -3566,7 +3617,7 @@ async function compteSetup() {
 }
 
 /* ---------- new version on GitHub: a banner on the home page (checked at most once a day) ---------- */
-const VERSION_APP = "4.4";
+const VERSION_APP = "4.5";
 async function verifierMaj() {
   const plusRecente = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   let der = null;
