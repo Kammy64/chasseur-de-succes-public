@@ -56,10 +56,13 @@ static class Telephone {
             }
         }) { IsBackground = true }.Start();
 
+        // a phone or two at a time: connections beyond 16 are closed at once instead of piling up threads
+        var slots = new SemaphoreSlim(16);
         while (true) {
             TcpClient c;
             try { c = listener.AcceptTcpClient(); } catch { continue; }
-            ThreadPool.QueueUserWorkItem(_ => { try { Serve(c); } catch { } finally { try { c.Close(); } catch { } } });
+            if (!slots.Wait(0)) { try { c.Close(); } catch { } continue; }
+            ThreadPool.QueueUserWorkItem(_ => { try { Serve(c); } catch { } finally { try { c.Close(); } catch { } slots.Release(); } });
         }
     }
 
@@ -109,12 +112,13 @@ static class Telephone {
         var ns = c.GetStream();
         if (!IsPrivate(((IPEndPoint)c.Client.RemoteEndPoint).Address)) { Reply(ns, 403, "text/plain; charset=utf-8", Utf8.GetBytes("interdit")); return; }
 
-        // request line + headers
+        // request line + headers, within 10 s: a client sending one byte at a time must not hold a slot for ever
         var head = new MemoryStream(); int state = 0;
+        var clock = Stopwatch.StartNew();
         while (state < 4) {
             int b = ns.ReadByte(); if (b < 0) return;
             head.WriteByte((byte)b);
-            if (head.Length > 16384) return;
+            if (head.Length > 16384 || clock.ElapsedMilliseconds > 10000) return;
             state = (b == '\r' && (state == 0 || state == 2)) ? state + 1 : (b == '\n' && (state == 1 || state == 3)) ? state + 1 : 0;
         }
         var lines = Encoding.ASCII.GetString(head.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.None);
@@ -128,18 +132,20 @@ static class Telephone {
             if (n == "content-length") int.TryParse(v, out len);
             if (n == "content-type") ctype = v;
         }
-        if (len < 0 || len > 20000000) return;
-        var body = new byte[len]; int got = 0;
-        while (got < len) { int r = ns.Read(body, got, len - got); if (r <= 0) return; got += r; }
-
         string path = target, query = "";
         int q = target.IndexOf('?'); if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q); }
         var prefix = "/t/" + Key + "/";
         if (path == "/t/" + Key) { Redirect(ns, prefix); return; }
-        if (!path.StartsWith(prefix)) {
+        if (!path.StartsWith(prefix, StringComparison.Ordinal)) {
             Reply(ns, 403, "text/html; charset=utf-8", Utf8.GetBytes("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><body style=\"font:16px system-ui;padding:24px;background:#10151c;color:#e7ecf2\"><h2>Chasseur de Succès</h2><p>Ce lien n'est plus valable. Sur le PC, ouvre Chasseur de Succès &gt; « 📱 Sur mon téléphone » et rescanne le QR code.</p>"));
             return;
         }
+        // the body is read only once the key is checked: a device without it can't make this program
+        // set aside up to 20 MB per connection
+        if (len < 0 || len > 20000000) return;
+        var body = new byte[len]; int got = 0;
+        while (got < len) { int r = ns.Read(body, got, len - got); if (r <= 0) return; got += r; }
+
         var rest = path.Substring(prefix.Length);
         if (rest == "" || rest == "index.html") { File2(ns, Path.Combine(Root, "telephone.html"), "text/html; charset=utf-8"); return; }
         if (rest == "manifest.json") {
