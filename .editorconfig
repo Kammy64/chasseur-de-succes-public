@@ -1,0 +1,31 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# PowerShell 5.1 reads a script without BOM in the ANSI code page: keep the BOM.
+[*.ps1]
+charset = utf-8-bom
+end_of_line = crlf
+indent_size = 4
+
+[*.cs]
+end_of_line = crlf
+indent_size = 4
+
+# Opened with Notepad by players.
+[appli/LISEZ-MOI.txt]
+charset = utf-8-bom
+end_of_line = crlf
+
+[*.md]
+trim_trailing_whitespace = false
+
+# Guides are written by the app as one JSON line.
+[*.chasseur]
+insert_final_newline = false

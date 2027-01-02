@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guides:
+    name: Guides (format et index)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: guides-ia/*.chasseur et index.json
+        run: node .github/scripts/check-guides.mjs
+
+  javascript:
+    name: JavaScript (syntaxe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: Scripts des pages et sources
+        run: node .github/scripts/check-js.mjs
+      - name: Numéro de version (appli, LISEZ-MOI, README, tag)
+        run: node .github/scripts/check-version.mjs
+
+  windows:
+    name: Windows (PowerShell 5.1 et C#)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: PowerShell (analyse, encodage, PSScriptAnalyzer)
+        shell: powershell
+        run: .\.github\scripts\check-powershell.ps1
+      - name: Compilation de Chasseur-Telephone.exe (.NET Framework 4)
+        shell: powershell
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          New-Item -ItemType Directory -Force build | Out-Null
+          & $csc /nologo /target:winexe /optimize+ /warnaserror+ /r:System.Drawing.dll /out:build\Chasseur-Telephone.exe sources\telephone\Telephone.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash build\Chasseur-Telephone.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower()) *Chasseur-Telephone.exe" } | Set-Content build\SHA256SUMS.txt
+          Get-Content build\SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chasseur-telephone
+          path: build/
+          retention-days: 14

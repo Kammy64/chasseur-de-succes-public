@@ -1,0 +1,21 @@
+# Text files are stored with LF in the repository, whatever the editor saves.
+* text=auto
+
+# Windows-only scripts and sources keep CRLF on checkout.
+*.ps1 text eol=crlf
+*.cs text eol=crlf
+*.vbs text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Guides are JSON data.
+*.chasseur text eol=lf
+
+*.ico binary
+*.png binary
+*.jpg binary
+*.exe binary
+*.zip binary
+
+# Opened with Notepad by players.
+appli/LISEZ-MOI.txt text eol=crlf
